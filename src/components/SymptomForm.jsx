@@ -61,12 +61,14 @@ const SymptomForm = ({
   symptomToEdit,
   onSave,
   onCancel,
+  saving = false,
 }) => {
   const [selectedSymptoms, setSelectedSymptoms] = useState([]);
   const [duration, setDuration] = useState("");
   const [severity, setSeverity] = useState("");
   const [additionalDetails, setAdditionalDetails] = useState("");
   const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
   // ==========================================
   // ORIGINAL DATA LOADING
@@ -108,8 +110,9 @@ const SymptomForm = ({
   // ORIGINAL VALIDATION & SAVE
   // ==========================================
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
+    if (submitting || saving) return;
 
     setError("");
 
@@ -150,7 +153,17 @@ const SymptomForm = ({
       additionalDetails: additionalDetails.trim(),
     };
 
-    onSave(symptomData);
+    setSubmitting(true);
+    try {
+      const saved = await onSave(symptomData);
+      if (saved === false) {
+        setError("Could not save the symptom record. Check the message above and try again.");
+      }
+    } catch (saveError) {
+      setError(saveError?.message || "Unable to save symptoms. Please try again.");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const petEmoji = getPetEmoji(pet.species);
@@ -1051,6 +1064,7 @@ const SymptomForm = ({
           type="button"
           className="sf-close"
           onClick={onCancel}
+          disabled={submitting || saving}
           aria-label="Close symptom form"
         >
           ×
@@ -1319,6 +1333,7 @@ const SymptomForm = ({
               type="button"
               className="sf-button sf-cancel"
               onClick={onCancel}
+              disabled={submitting || saving}
             >
               Cancel
             </button>
@@ -1326,9 +1341,13 @@ const SymptomForm = ({
             <button
               type="submit"
               className="sf-button sf-submit"
+              disabled={submitting || saving}
+              aria-busy={submitting || saving}
             >
               <span aria-hidden="true">💚</span>
-              {symptomToEdit
+              {submitting || saving
+                ? "Saving Symptoms..."
+                : symptomToEdit
                 ? "Update Symptoms"
                 : "Save Symptoms"}
               <span aria-hidden="true">→</span>

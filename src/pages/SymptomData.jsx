@@ -1,102 +1,204 @@
-
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import SymptomForm from "../components/SymptomForm";
 import SymptomRecordCard from "../components/SymptomRecordCard";
 
-const SymptomData = ({
-  pets,
-  symptomRecords,
-  setSymptomRecords,
-  onBack,
-}) => {
+// Matches backend/config/urls.py and SymptomRecordSerializer.
+const SYMPTOMS_API_URL = "http://127.0.0.1:8000/api/symptoms/";
+
+const parseError = (data, status) => {
+  if (typeof data === "string" && data.trim()) return data;
+  if (data && typeof data === "object") {
+    const message = data.detail || data.error || data.message;
+    if (typeof message === "string") return message;
+    const first = Object.entries(data)[0];
+    if (first) {
+      const value = Array.isArray(first[1])
+        ? first[1].map(String).join(", ")
+        : typeof first[1] === "object"
+          ? JSON.stringify(first[1])
+          : String(first[1]);
+      return `${first[0]}: ${value}`;
+    }
+  }
+  return `Request failed (${status}).`;
+};
+
+const symptomRequest = async (url, options = {}) => {
+  const token = sessionStorage.getItem("access_token");
+  if (!token) throw new Error("Please log in again to access symptom records.");
+
+  const response = await fetch(url, {
+    ...options,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      ...(options.body ? { "Content-Type": "application/json" } : {}),
+      ...options.headers,
+    },
+  });
+
+  if (response.status === 204) {
+    if (!response.ok) throw new Error(`Request failed (${response.status}).`);
+    return null;
+  }
+
+  const contentType = response.headers.get("content-type") || "";
+  const body = contentType.includes("application/json")
+    ? await response.json()
+    : await response.text();
+  if (!response.ok) throw new Error(parseError(body, response.status));
+  return body;
+};
+
+// Django serializer returns camelCase keys matching SymptomForm and SymptomRecordCard.
+const toUiRecord = (item) => ({
+  id: item.id,
+  petId: item.petId,
+  petName: item.petName || "Pet",
+  symptoms: Array.isArray(item.symptoms) ? item.symptoms : [],
+  duration: item.duration || "",
+  severity: item.severity || "",
+  additionalDetails: item.additionalDetails || "",
+  createdAt: item.createdAt
+    ? new Date(item.createdAt).toLocaleString()
+    : "",
+  updatedAt: item.updatedAt || "",
+});
+
+const SymptomData = ({ pets = [], setSymptomRecords, onBack }) => {
   const [selectedPet, setSelectedPet] = useState(null);
   const [showForm, setShowForm] = useState(false);
   const [symptomToEdit, setSymptomToEdit] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState(null);
+  const [error, setError] = useState("");
+  const [records, setRecords] = useState([]);
 
-  // ============================================
-  // ORIGINAL FUNCTIONALITY — UNCHANGED
-  // ============================================
+  const refreshSymptoms = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      let url = SYMPTOMS_API_URL;
+      const collected = [];
+      const visited = new Set();
+      while (url) {
+        if (visited.has(url)) throw new Error("Unexpected pagination loop.");
+        visited.add(url);
+        const response = await symptomRequest(url);
+        const page = Array.isArray(response) ? response : response?.results;
+        if (!Array.isArray(page)) {
+          throw new Error("Unexpected symptom API response.");
+        }
+        collected.push(...page);
+        url = Array.isArray(response) ? null : response.next;
+      }
+      const normalized = collected.map(toUiRecord);
+      setRecords(normalized);
+      if (typeof setSymptomRecords === "function") {
+        setSymptomRecords(normalized);
+      }
+      return normalized;
+    } catch (err) {
+      setError(err.message || "Unable to load symptom records.");
+      return null;
+    } finally {
+      setLoading(false);
+    }
+  }, [setSymptomRecords]);
+
+  useEffect(() => {
+    refreshSymptoms();
+  }, [refreshSymptoms]);
 
   const handleAddSymptoms = (pet) => {
+    setError("");
     setSelectedPet(pet);
     setSymptomToEdit(null);
     setShowForm(true);
   };
 
-  const handleSaveSymptoms = (symptomData) => {
-    const pet = pets.find(
-      (currentPet) => currentPet.id === symptomData.petId
-    );
-
-    if (!pet) {
-      return;
+  const handleSaveSymptoms = async (symptomData) => {
+    if (saving) return false;
+    const petId = selectedPet?.id;
+    if (!petId || !pets.some((pet) => String(pet.id) === String(petId))) {
+      setError("Please select a valid registered pet.");
+      return false;
     }
 
-    if (symptomToEdit) {
-      setSymptomRecords((previousRecords) =>
-        previousRecords.map((record) =>
-          record.id === symptomToEdit.id
-            ? {
-                ...record,
-                ...symptomData,
-                petName: pet.name,
-              }
-            : record
-        )
-      );
-    } else {
-      const newRecord = {
-        id: Date.now(),
-        ...symptomData,
-        petName: pet.name,
-        createdAt: new Date().toLocaleString(),
+    setSaving(true);
+    setError("");
+    try {
+      const fields = {
+        symptoms: symptomData.symptoms,
+        duration: symptomData.duration,
+        severity: symptomData.severity,
+        additionalDetails: symptomData.additionalDetails || "",
       };
+      const isEditing = Boolean(symptomToEdit);
+      const url = isEditing
+        ? `${SYMPTOMS_API_URL}${symptomToEdit.id}/`
+        : SYMPTOMS_API_URL;
 
-      setSymptomRecords((previousRecords) => [
-        newRecord,
-        ...previousRecords,
-      ]);
+      // PATCH does not change the pet. POST requires petId.
+      const payload = isEditing ? fields : { petId, ...fields };
+      await symptomRequest(url, {
+        method: isEditing ? "PATCH" : "POST",
+        body: JSON.stringify(payload),
+      });
+
+      const refreshed = await refreshSymptoms();
+      if (refreshed === null) {
+        setError("Saved to the database, but the list could not reload. Use Retry.");
+        return false;
+      }
+
+      setSelectedPet(null);
+      setSymptomToEdit(null);
+      setShowForm(false);
+      return true;
+    } catch (err) {
+      setError(err.message || "Could not save symptom data.");
+      return false;
+    } finally {
+      setSaving(false);
     }
-
-    setSelectedPet(null);
-    setSymptomToEdit(null);
-    setShowForm(false);
   };
 
   const handleEditSymptoms = (record) => {
-    const pet = pets.find(
-      (currentPet) => currentPet.id === record.petId
-    );
-
+    const pet = pets.find((item) => String(item.id) === String(record.petId));
     if (!pet) {
+      setError("This pet is not available in your account.");
       return;
     }
-
+    setError("");
     setSelectedPet(pet);
     setSymptomToEdit(record);
     setShowForm(true);
   };
 
-  const handleDeleteSymptoms = (recordId) => {
-    const confirmed = window.confirm(
-      "Are you sure you want to delete this symptom record?"
-    );
-
-    if (!confirmed) {
-      return;
+  const handleDeleteSymptoms = async (recordId) => {
+    if (deletingId !== null) return;
+    if (!window.confirm("Are you sure you want to delete this symptom record?")) return;
+    setDeletingId(recordId);
+    setError("");
+    try {
+      await symptomRequest(`${SYMPTOMS_API_URL}${recordId}/`, {
+        method: "DELETE",
+      });
+      await refreshSymptoms();
+    } catch (err) {
+      setError(err.message || "Could not delete symptom record.");
+    } finally {
+      setDeletingId(null);
     }
-
-    setSymptomRecords((previousRecords) =>
-      previousRecords.filter(
-        (record) => record.id !== recordId
-      )
-    );
   };
 
   const handleCancelForm = () => {
+    if (saving) return;
     setSelectedPet(null);
     setSymptomToEdit(null);
     setShowForm(false);
+    setError("");
   };
 
   // ============================================
@@ -1092,6 +1194,12 @@ const SymptomData = ({
           </div>
         </div>
 
+        {error && (
+          <div role="alert" style={{ marginBottom: 18, padding: "14px 18px", background: "#fff0ee", color: "#a72d25", border: "1px solid #f0c8c3", borderRadius: 14 }}>
+            {error} <button type="button" onClick={refreshSymptoms} style={{ marginLeft: 10, cursor: "pointer" }}>Retry</button>
+          </div>
+        )}
+        {deletingId !== null && <p role="status">Deleting symptom record...</p>}
         {!showForm && (
           <>
             {/* ====================================
@@ -1253,7 +1361,8 @@ const SymptomData = ({
                 RECORDED SYMPTOMS
             ==================================== */}
 
-            {symptomRecords.length > 0 && (
+            {loading && <p role="status">Loading saved symptom records...</p>}
+            {records.length > 0 && (
               <section className="sd-records-section">
                 <div className="sd-section-heading">
                   <div>
@@ -1272,15 +1381,15 @@ const SymptomData = ({
                   </div>
 
                   <span className="sd-count">
-                    {symptomRecords.length}{" "}
-                    {symptomRecords.length === 1
+                    {records.length}{" "}
+                    {records.length === 1
                       ? "Record"
                       : "Records"}
                   </span>
                 </div>
 
                 <div className="sd-records-grid">
-                  {symptomRecords.map((record) => (
+                  {records.map((record) => (
                     <SymptomRecordCard
                       key={record.id}
                       record={record}
@@ -1332,7 +1441,9 @@ const SymptomData = ({
                 symptomToEdit={symptomToEdit}
                 onSave={handleSaveSymptoms}
                 onCancel={handleCancelForm}
+                saving={saving}
               />
+              {saving && <p role="status" style={{ marginTop: 12 }}>Saving symptoms to your account...</p>}
             </div>
           </section>
         )}

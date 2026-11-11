@@ -31,6 +31,67 @@ import VeterinarianCaseDetails from "./pages/VeterinarianCaseDetails";
 // =====================================================
 
 const API_BASE_URL = "http://127.0.0.1:8000/api/auth";
+const PETS_API_URL = "http://127.0.0.1:8000/api/pets/";
+
+// Convert Django fields to the names expected by existing React components.
+const normalizePet = (pet) => ({
+  ...pet,
+  gender: pet.sex === "male" ? "Male" : pet.sex === "female" ? "Female" : "Unknown",
+  medicalHistory: pet.medical_history || "",
+});
+
+const petPayload = (pet) => {
+  const species = String(pet.species || "").trim().toLowerCase();
+  const sex = String(pet.gender || pet.sex || "unknown").trim().toLowerCase();
+  const age = pet.age === "" || pet.age == null ? null : Number(pet.age);
+
+  if (!pet.name?.trim()) throw new Error("Please enter a pet name.");
+  if (!["dog", "cat", "rabbit", "bird", "other"].includes(species)) {
+    throw new Error("Species must be Dog, Cat, Rabbit, Bird, or Other.");
+  }
+  if (!["male", "female", "unknown"].includes(sex)) {
+    throw new Error("Please select a valid gender.");
+  }
+  if (age !== null && (!Number.isInteger(age) || age < 0)) {
+    throw new Error("Age must be a non-negative whole number.");
+  }
+
+  return {
+    name: pet.name.trim(),
+    species,
+    breed: pet.breed || "",
+    age,
+    sex,
+    medical_history: pet.medicalHistory ?? pet.medical_history ?? "",
+  };
+};
+
+const petRequest = async (path = "", options = {}) => {
+  const token = sessionStorage.getItem("access_token");
+  if (!token) throw new Error("Your login session has expired. Please log in again.");
+
+  const response = await fetch(`${PETS_API_URL}${path}`, {
+    ...options,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      ...(options.body ? { "Content-Type": "application/json" } : {}),
+      ...options.headers,
+    },
+  });
+
+  if (response.status === 204) return null;
+  const data = await response.json().catch(() => null);
+  if (!response.ok) {
+    const detail = data?.detail ||
+      (data && typeof data === "object"
+        ? Object.entries(data).map(([field, errors]) =>
+            `${field}: ${Array.isArray(errors) ? errors.join(", ") : errors}`
+          ).join("; ")
+        : null);
+    throw new Error(detail || `Pet API request failed (${response.status}).`);
+  }
+  return data;
+};
 
 const App = () => {
 
@@ -49,6 +110,74 @@ const App = () => {
   // =====================================================
 
   const [pets, setPets] = useState([]);
+
+  const [petsLoading, setPetsLoading] = useState(false);
+  const [petsError, setPetsError] = useState("");
+
+  // Load all pages, not just the first 10 results from DRF pagination.
+  const loadPets = async () => {
+    setPetsLoading(true);
+    setPetsError("");
+    try {
+      const allPets = [];
+      let next = "";
+      do {
+        const data = await petRequest(next);
+        if (Array.isArray(data)) {
+          allPets.push(...data);
+          next = null;
+        } else {
+          allPets.push(...(data?.results || []));
+          if (data?.next) {
+            const url = new URL(data.next, PETS_API_URL);
+            if (url.origin !== new URL(PETS_API_URL).origin ||
+                !url.pathname.startsWith("/api/pets/")) {
+              throw new Error("Unexpected pagination URL from server.");
+            }
+            next = `${url.pathname.replace("/api/pets/", "")}${url.search}`;
+          } else {
+            next = null;
+          }
+        }
+      } while (next !== null);
+      setPets(allPets.map(normalizePet));
+      return allPets;
+    } catch (error) {
+      setPetsError(error.message);
+      throw error;
+    } finally {
+      setPetsLoading(false);
+    }
+  };
+
+  const handleSavePet = async (pet, petToEdit = null) => {
+    const id = petToEdit?.id ?? pet?.id;
+    const isEditing = id != null;
+    const saved = await petRequest(isEditing ? `${id}/` : "", {
+      method: isEditing ? "PATCH" : "POST",
+      body: JSON.stringify(petPayload(pet)),
+    });
+    await loadPets();
+    return normalizePet(saved);
+  };
+
+  const handleDeletePet = async (petOrId) => {
+    const id = typeof petOrId === "object" ? petOrId?.id : petOrId;
+    if (id == null) throw new Error("Missing pet ID.");
+    await petRequest(`${id}/`, { method: "DELETE" });
+    await loadPets();
+  };
+
+  useEffect(() => {
+    if (user?.role !== "pet_owner") {
+      setPets([]);
+      setPetsError("");
+      return;
+    }
+    loadPets().catch((error) => console.error("Could not load pets:", error));
+    // Load on login / restored session / owner change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id, user?.role]);
 
   const [symptomRecords, setSymptomRecords] = useState([]);
 
@@ -164,6 +293,9 @@ const App = () => {
       return;
     }
 
+    if ((page === "pets" || page === "image-analysis") && user?.role === "pet_owner") {
+      loadPets().catch((error) => console.error("Could not refresh pets for selected page:", error));
+    }
     setCurrentPage(page);
   };
 
@@ -752,6 +884,11 @@ const App = () => {
       <MyPets
         pets={pets}
         setPets={setPets}
+        onSavePet={handleSavePet}
+        onDeletePet={handleDeletePet}
+        petsLoading={petsLoading}
+        petsError={petsError}
+        onRefreshPets={loadPets}
         onBack={() =>
           setCurrentPage("dashboard")
         }

@@ -3,64 +3,79 @@ import React, { useState } from "react";
 import PetProfileCard from "../components/PetProfileCard";
 import PetProfileForm from "../components/PetProfileForm";
 
-const MyPets = ({ pets, setPets, onBack }) => {
+const MyPets = ({
+  pets = [],
+  onSavePet,
+  onDeletePet,
+  petsLoading = false,
+  petsError = "",
+  onRefreshPets,
+  onBack,
+}) => {
   const [showForm, setShowForm] = useState(false);
   const [petToEdit, setPetToEdit] = useState(null);
-
-  // ORIGINAL FUNCTIONALITY — UNCHANGED
+  const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState(null);
+  const [actionError, setActionError] = useState("");
+  const [successMessage, setSuccessMessage] = useState("");
 
   const handleAddPet = () => {
+    setActionError("");
+    setSuccessMessage("");
     setPetToEdit(null);
     setShowForm(true);
   };
 
-  const handleSavePet = (petData) => {
-    if (petToEdit) {
-      setPets((previousPets) =>
-        previousPets.map((pet) =>
-          pet.id === petToEdit.id
-            ? {
-                ...pet,
-                ...petData,
-              }
-            : pet
-        )
-      );
-    } else {
-      const newPet = {
-        id: Date.now(),
-        ...petData,
-      };
-
-      setPets((previousPets) => [...previousPets, newPet]);
+  const handleSavePet = async (petData) => {
+    if (saving) return;
+    setSaving(true);
+    setActionError("");
+    setSuccessMessage("");
+    try {
+      if (typeof onSavePet !== "function") {
+        throw new Error("Pet saving is not connected. Update App.jsx first.");
+      }
+      await onSavePet(petData, petToEdit);
+      setSuccessMessage(petToEdit ? "Pet profile updated successfully." : "Pet profile saved to the database.");
+      setPetToEdit(null);
+      setShowForm(false);
+    } catch (error) {
+      setActionError(error?.message || "Could not save pet profile. Please try again.");
+    } finally {
+      setSaving(false);
     }
-
-    setPetToEdit(null);
-    setShowForm(false);
   };
 
   const handleEditPet = (pet) => {
+    setActionError("");
+    setSuccessMessage("");
     setPetToEdit(pet);
     setShowForm(true);
   };
 
-  const handleDeletePet = (petId) => {
-    const confirmed = window.confirm(
-      "Are you sure you want to delete this pet profile?"
-    );
-
-    if (!confirmed) {
-      return;
+  const handleDeletePet = async (petId) => {
+    if (!window.confirm("Are you sure you want to delete this pet profile?")) return;
+    setActionError("");
+    setSuccessMessage("");
+    setDeletingId(petId);
+    try {
+      if (typeof onDeletePet !== "function") {
+        throw new Error("Pet deletion is not connected. Update App.jsx first.");
+      }
+      await onDeletePet(petId);
+      setSuccessMessage("Pet profile deleted from the database.");
+    } catch (error) {
+      setActionError(error?.message || "Could not delete pet profile.");
+    } finally {
+      setDeletingId(null);
     }
-
-    setPets((previousPets) =>
-      previousPets.filter((pet) => pet.id !== petId)
-    );
   };
 
   const handleCancelForm = () => {
+    if (saving) return;
     setPetToEdit(null);
     setShowForm(false);
+    setActionError("");
   };
 
   return (
@@ -988,6 +1003,23 @@ const MyPets = ({ pets, setPets, onBack }) => {
           )}
         </div>
 
+        {(actionError || petsError) && (
+          <div role="alert" style={{ margin: "20px 0", padding: "14px 18px", borderRadius: 12, background: "#fff1ee", color: "#a6322b", fontWeight: 700 }}>
+            {actionError || petsError}
+            {petsError && typeof onRefreshPets === "function" && (
+              <button type="button" onClick={() => onRefreshPets().catch(() => {})} style={{ marginLeft: 12, cursor: "pointer" }}>Retry</button>
+            )}
+          </div>
+        )}
+        {successMessage && (
+          <div role="status" style={{ margin: "20px 0", padding: "14px 18px", borderRadius: 12, background: "#e8f6ed", color: "#236d52", fontWeight: 700 }}>
+            {successMessage}
+          </div>
+        )}
+        {petsLoading && <p role="status">Loading your saved pets...</p>}
+        {saving && <p role="status">Saving your pet profile to MySQL...</p>}
+        {deletingId !== null && <p role="status">Deleting pet profile...</p>}
+
         {/* ADD / EDIT PET FORM */}
         {showForm && (
           <div className="my-pets-form-section">
@@ -1014,7 +1046,7 @@ const MyPets = ({ pets, setPets, onBack }) => {
         )}
 
         {/* EMPTY STATE */}
-        {!showForm && pets.length === 0 && (
+        {!showForm && !petsLoading && !petsError && pets.length === 0 && (
           <div className="my-pets-empty">
             <div className="my-pets-empty-visual">
               <img

@@ -68,8 +68,9 @@ INSTALLED_APPS = [
     "rest_framework_simplejwt",
     "rest_framework_simplejwt.token_blacklist",
 
-    # Veterinary AI application
+    # Veterinary AI applications
     "accounts.apps.AccountsConfig",
+    "pets.apps.PetsConfig",
 
 ]
 
@@ -249,17 +250,19 @@ STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 
 
+
 # ==========================================================
 # 13. MEDIA FILES
 # ==========================================================
 
-# Development storage for uploaded pet images.
-# Access control must be enforced before storing
-# sensitive veterinary records in production.
-
-MEDIA_URL = "media/"
-
+# Existing pet profile images
+MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
+
+# Private diagnostic images
+# Do not expose this folder through public media URLs.
+PRIVATE_MEDIA_ROOT = BASE_DIR / "private_media"
+
 
 
 # ==========================================================
@@ -272,8 +275,6 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 # ==========================================================
 # 15. REACT FRONTEND CONNECTION
 # ==========================================================
-
-# React Vite development server origins.
 
 CORS_ALLOWED_ORIGINS = [
     "http://localhost:5173",
@@ -319,22 +320,16 @@ REST_FRAMEWORK = {
 
 SIMPLE_JWT = {
 
-    # Access token expires after 30 minutes.
     "ACCESS_TOKEN_LIFETIME": timedelta(minutes=30),
 
-    # Refresh token expires after 1 day.
     "REFRESH_TOKEN_LIFETIME": timedelta(days=1),
 
-    # Refresh tokens are not rotated automatically.
     "ROTATE_REFRESH_TOKENS": False,
 
-    # Enables refresh-token revocation via blacklist.
     "BLACKLIST_AFTER_ROTATION": False,
 
-    # Bearer token format.
     "AUTH_HEADER_TYPES": ("Bearer",),
 
-    # Use Django's existing user ID.
     "USER_ID_FIELD": "id",
 
     "USER_ID_CLAIM": "user_id",
@@ -346,9 +341,8 @@ SIMPLE_JWT = {
 # 18. FILE UPLOAD LIMITS
 # ==========================================================
 
-# Maximum size of in-memory uploads: 5 MB.
-# This is not a complete per-image upload restriction.
-# Image validation will be implemented in serializers.
+# Image size and type validation will be implemented
+# in the Pet API serializer.
 
 FILE_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024
 

@@ -1,53 +1,165 @@
 
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import ImageUploadForm from "../components/ImageUploadForm";
 import PetImageCard from "../components/PetImageCard";
 
-const ImageAnalysis = ({ pets, onBack }) => {
+// These endpoints will be created in Django in the next backend step.
+const API_URL = "http://127.0.0.1:8000/api/image-analyses/";
+
+const getAccessToken = () => sessionStorage.getItem("access_token");
+
+const readApiError = async (response) => {
+  try {
+    const body = await response.json();
+    if (typeof body.detail === "string") return body.detail;
+    if (typeof body.error === "string") return body.error;
+    return Object.entries(body)
+      .map(([key, value]) => `${key}: ${Array.isArray(value) ? value.join(", ") : value}`)
+      .join("; ") || `Request failed (${response.status}).`;
+  } catch {
+    return `Request failed (${response.status}).`;
+  }
+};
+
+const ImageAnalysis = ({ pets = [], onBack }) => {
   const [selectedPet, setSelectedPet] = useState(null);
   const [showUploadForm, setShowUploadForm] = useState(false);
   const [uploadedImages, setUploadedImages] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isUploading, setIsUploading] = useState(false);
+  const [error, setError] = useState("");
+  const objectUrls = useRef(new Set());
 
-  // ORIGINAL FUNCTIONALITY — PRESERVED
+  // Keep browser blob URLs only for display; the original image is saved by Django.
+  const clearPreviews = useCallback(() => {
+    for (const url of objectUrls.current) URL.revokeObjectURL(url);
+    objectUrls.current.clear();
+  }, []);
+
+  const loadImages = useCallback(async (signal) => {
+    const token = getAccessToken();
+    if (!token) throw new Error("Please log in again to view pet images.");
+
+    let nextUrl = API_URL;
+    const records = [];
+    // Support Django REST Framework paginated and non-paginated responses.
+    while (nextUrl) {
+      const response = await fetch(nextUrl, {
+        headers: { Authorization: `Bearer ${token}` },
+        signal,
+      });
+      if (!response.ok) throw new Error(await readApiError(response));
+      const body = await response.json();
+      records.push(...(Array.isArray(body) ? body : body.results || []));
+      nextUrl = Array.isArray(body) ? null : body.next;
+    }
+
+    const mapped = await Promise.all(records.map(async (record) => {
+      // Images are served by an authenticated endpoint, NOT a public /media/ URL.
+      const response = await fetch(`${API_URL}${record.id}/image/`, {
+        headers: { Authorization: `Bearer ${token}` },
+        signal,
+      });
+      if (!response.ok) throw new Error(await readApiError(response));
+      const previewUrl = URL.createObjectURL(await response.blob());
+      objectUrls.current.add(previewUrl);
+      return {
+        id: record.id,
+        petId: record.pet,
+        petName: record.pet_name || "Pet",
+        fileName: record.file_name || "Pet image",
+        previewUrl,
+        uploadedAt: new Date(record.created_at).toLocaleString(),
+        status: record.status || "Waiting for AI analysis",
+      };
+    }));
+    return mapped;
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+    const initialize = async () => {
+      setIsLoading(true);
+      setError("");
+      try {
+        const records = await loadImages(controller.signal);
+        if (active) {
+          setUploadedImages(records);
+        }
+      } catch (err) {
+        if (active && err.name !== "AbortError") setError(err.message);
+      } finally {
+        if (active) setIsLoading(false);
+      }
+    };
+    initialize();
+    return () => {
+      active = false;
+      controller.abort();
+      clearPreviews();
+    };
+  }, [loadImages, clearPreviews]);
 
   const handleSelectPet = (pet) => {
+    setError("");
     setSelectedPet(pet);
     setShowUploadForm(true);
   };
 
-  const handleSubmitImage = ({ petId, file }) => {
-    const pet = pets.find(
-      (currentPet) => currentPet.id === petId
-    );
-
-    if (!pet) {
+  const handleSubmitImage = async ({ petId, file }) => {
+    if (isUploading) return;
+    const pet = pets.find((item) => String(item.id) === String(petId));
+    if (!pet || !file) {
+      setError("Please select a registered pet and an image.");
+      return;
+    }
+    if (!file.type.startsWith("image/")) {
+      setError("Please choose a valid image file.");
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setError("Image must be 5 MB or smaller.");
       return;
     }
 
-    const previewUrl = URL.createObjectURL(file);
+    const token = getAccessToken();
+    if (!token) {
+      setError("Your session has expired. Please log in again.");
+      return;
+    }
 
-    const newImageRecord = {
-      id: Date.now(),
-      petId: pet.id,
-      petName: pet.name,
-      fileName: file.name,
-      previewUrl,
-      uploadedAt: new Date().toLocaleString(),
-      status: "Waiting for AI analysis",
-    };
+    setIsUploading(true);
+    setError("");
+    try {
+      const form = new FormData();
+      form.append("pet", String(pet.id));
+      form.append("image", file);
+      const response = await fetch(API_URL, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+        body: form,
+      });
+      if (!response.ok) throw new Error(await readApiError(response));
 
-    setUploadedImages((previousImages) => [
-      newImageRecord,
-      ...previousImages,
-    ]);
-
-    setSelectedPet(null);
-    setShowUploadForm(false);
+      // Re-fetch the authoritative database records, including protected previews.
+      clearPreviews();
+      const records = await loadImages();
+      setUploadedImages(records);
+      setSelectedPet(null);
+      setShowUploadForm(false);
+    } catch (err) {
+      setError(err.message || "Could not upload image. Please try again.");
+    } finally {
+      setIsUploading(false);
+    }
   };
 
   const handleCancelUpload = () => {
+    if (isUploading) return;
     setSelectedPet(null);
     setShowUploadForm(false);
+    setError("");
   };
 
   // VISUAL ONLY — SELECT A PET ILLUSTRATION
@@ -1037,6 +1149,14 @@ const ImageAnalysis = ({ pets, onBack }) => {
           </div>
         </div>
 
+        {error && (
+          <div role="alert" style={{ marginBottom: 20, padding: 16, borderRadius: 14, background: "#fff0ed", color: "#9a3228" }}>
+            {error}
+          </div>
+        )}
+        {isLoading && <p role="status">Loading your saved pet images...</p>}
+        {isUploading && <p role="status">Uploading image securely, please wait...</p>}
+
         {!showUploadForm && (
           <>
             {/* HERO BANNER */}
@@ -1222,8 +1342,7 @@ const ImageAnalysis = ({ pets, onBack }) => {
                     <h2>Uploaded Images 📸</h2>
 
                     <p>
-                      Images submitted through the current
-                      frontend session.
+                      Saved images belonging to your account.
                     </p>
                   </div>
 
