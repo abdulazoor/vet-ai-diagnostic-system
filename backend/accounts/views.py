@@ -8,7 +8,10 @@ Features:
 - Email-Based JWT Login
 - Authenticated User Profile
 - JWT Logout
+- Verified Veterinarian Directory
 """
+
+from django.contrib.auth import get_user_model
 
 from rest_framework import generics, permissions, status
 from rest_framework.response import Response
@@ -22,6 +25,9 @@ from .serializers import (
     UserProfileSerializer,
     EmailTokenObtainPairSerializer,
 )
+
+
+User = get_user_model()
 
 
 # ==========================================================
@@ -57,7 +63,6 @@ class RegisterView(generics.CreateAPIView):
 class EmailLoginView(TokenObtainPairView):
 
     permission_classes = [permissions.AllowAny]
-
     serializer_class = EmailTokenObtainPairSerializer
 
 
@@ -68,11 +73,9 @@ class EmailLoginView(TokenObtainPairView):
 class ProfileView(generics.RetrieveAPIView):
 
     serializer_class = UserProfileSerializer
-
     permission_classes = [permissions.IsAuthenticated]
 
     def get_object(self):
-
         return self.request.user
 
 
@@ -91,30 +94,70 @@ class LogoutView(APIView):
         if not refresh_token:
 
             return Response(
-                {
-                    "error": "Refresh token is required."
-                },
+                {"error": "Refresh token is required."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
         try:
-
             token = RefreshToken(refresh_token)
-
             token.blacklist()
 
         except Exception:
 
             return Response(
-                {
-                    "error": "Invalid refresh token."
-                },
+                {"error": "Invalid refresh token."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
         return Response(
-            {
-                "message": "Logged out successfully."
-            },
+            {"message": "Logged out successfully."},
             status=status.HTTP_200_OK,
         )
+
+
+# ==========================================================
+# 5. VERIFIED VETERINARIAN DIRECTORY
+# ==========================================================
+
+class VerifiedVeterinarianListView(APIView):
+    """
+    Return active, verified veterinarian accounts.
+
+    Used by the pet owner when selecting a veterinarian
+    during veterinary case submission.
+    """
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+
+        veterinarians = (
+            User.objects.filter(
+                role="veterinarian",
+                is_verified=True,
+                is_active=True,
+            )
+            .order_by("id")
+        )
+
+        results = []
+
+        for vet in veterinarians:
+
+            full_name = vet.get_full_name().strip()
+
+            if not full_name:
+                full_name = getattr(vet, "full_name", "") or ""
+
+            if not full_name:
+                full_name = f"Veterinarian #{vet.pk}"
+
+            results.append(
+                {
+                    "id": vet.pk,
+                    "fullName": full_name,
+                    "name": full_name,
+                }
+            )
+
+        return Response(results, status=status.HTTP_200_OK)

@@ -1,4 +1,3 @@
-
 import React, { useEffect, useState } from "react";
 
 // =====================================================
@@ -16,6 +15,9 @@ import MyPets from "./pages/MyPets";
 import PetOwnerDashboard from "./pages/PetOwnerDashboard";
 import ImageAnalysis from "./pages/ImageAnalysis";
 import SymptomData from "./pages/SymptomData";
+import SubmitVeterinaryCase from "./pages/SubmitVeterinaryCase";
+import CaseHistory from "./pages/CaseHistory";
+import PetOwnerCaseReport from "./pages/PetOwnerCaseReport";
 import Notifications from "./pages/Notifications";
 import Reports from "./pages/Reports";
 
@@ -32,6 +34,8 @@ import VeterinarianCaseDetails from "./pages/VeterinarianCaseDetails";
 
 const API_BASE_URL = "http://127.0.0.1:8000/api/auth";
 const PETS_API_URL = "http://127.0.0.1:8000/api/pets/";
+const CASES_API_URL = "http://127.0.0.1:8000/api/cases/";
+const PRESCRIPTIONS_API_URL = "http://127.0.0.1:8000/api/prescriptions/";
 
 // Convert Django fields to the names expected by existing React components.
 const normalizePet = (pet) => ({
@@ -91,6 +95,77 @@ const petRequest = async (path = "", options = {}) => {
     throw new Error(detail || `Pet API request failed (${response.status}).`);
   }
   return data;
+};
+
+// Retrieve every DRF page without forwarding the JWT to an untrusted host.
+const fetchAllCases = async (signal) => {
+  const token = sessionStorage.getItem("access_token");
+  if (!token) throw new Error("Your login session has expired. Please log in again.");
+
+  const records = [];
+  let nextUrl = CASES_API_URL;
+  const visited = new Set();
+
+  while (nextUrl) {
+    const url = new URL(nextUrl, CASES_API_URL);
+    const base = new URL(CASES_API_URL);
+    if (url.origin !== base.origin || !url.pathname.startsWith(base.pathname)) {
+      throw new Error("The case API returned an unexpected pagination URL.");
+    }
+    if (visited.has(url.href)) throw new Error("The case API returned a pagination loop.");
+    visited.add(url.href);
+
+    const response = await fetch(url.href, {
+      signal,
+      headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok) {
+      if (response.status === 401) {
+        throw new Error("Your session is no longer authorized. Please log out and log in again.");
+      }
+      if (response.status === 403) {
+        throw new Error("You do not have permission to view these veterinary cases.");
+      }
+      const detail = typeof data?.detail === "string" ? data.detail : null;
+      throw new Error(detail || `Unable to load veterinary cases (HTTP ${response.status}).`);
+    }
+
+    if (Array.isArray(data)) {
+      records.push(...data);
+      nextUrl = null;
+    } else if (data && Array.isArray(data.results)) {
+      records.push(...data.results);
+      nextUrl = data.next || null;
+    } else {
+      throw new Error("The case API returned an unexpected response format.");
+    }
+  }
+  return records;
+};
+
+// Preserve the original API fields while supporting the CaseHistory card's camelCase names.
+const normalizeCase = (record, petList = []) => {
+  const petId = record.petId ?? record.pet_id ??
+    (typeof record.pet === "object" ? record.pet?.id : record.pet);
+  const pet = petList.find((item) => String(item.id) === String(petId));
+  return {
+    ...record,
+    petId,
+    petName: record.petName ?? record.pet_name ?? record.pet?.name ?? pet?.name ?? "",
+    species: record.species ?? record.pet?.species ?? pet?.species ?? "",
+    breed: record.breed ?? record.pet?.breed ?? pet?.breed ?? "",
+    chiefComplaint: record.chiefComplaint ?? record.chief_complaint ?? "",
+    assessmentStatus: record.assessmentStatus ?? record.assessment_status ?? "Not Started",
+    clinicalAssessment: record.clinicalAssessment ?? record.clinical_assessment ?? "",
+    aiSuggestion: record.aiSuggestion ?? record.ai_suggestion ?? "",
+    veterinarianNotes: record.veterinarianNotes ?? record.veterinarian_notes ?? "",
+    veterinarianName: record.veterinarianName ?? record.veterinarian_name ?? "",
+    createdAt: record.createdAt ?? record.created_at ?? "",
+    reviewedAt: record.reviewedAt ?? record.reviewed_at ?? "",
+    symptoms: record.symptoms ?? record.symptom_records ?? [],
+    images: record.images ?? record.image_analyses ?? [],
+  };
 };
 
 const App = () => {
@@ -179,6 +254,36 @@ const App = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id, user?.role]);
 
+  // Cases are fetched from Django; they are NOT inferred from pets/images/symptoms.
+  const [ownerCases, setOwnerCases] = useState([]);
+  const [selectedOwnerCase, setSelectedOwnerCase] = useState(null);
+  const [caseLoading, setCaseLoading] = useState(false);
+  const [caseError, setCaseError] = useState("");
+  const [caseRefreshKey, setCaseRefreshKey] = useState(0);
+
+  // Fetch when Case History opens and on explicit retry. Abort stale requests
+  // when leaving the page or changing accounts.
+  useEffect(() => {
+    if (user?.role !== "pet_owner" || currentPage !== "case-history") return;
+    const controller = new AbortController();
+    setCaseLoading(true);
+    setCaseError("");
+    fetchAllCases(controller.signal)
+      .then((records) => {
+        if (!controller.signal.aborted) setOwnerCases(records);
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) {
+          setOwnerCases([]);
+          setCaseError(error.message || "Unable to load case history.");
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setCaseLoading(false);
+      });
+    return () => controller.abort();
+  }, [user?.id, user?.role, currentPage, caseRefreshKey]);
+
   const [symptomRecords, setSymptomRecords] = useState([]);
 
   const [notifications, setNotifications] = useState([]);
@@ -189,12 +294,55 @@ const App = () => {
   // VETERINARIAN DATA
   // =====================================================
 
-  // Temporary frontend state.
-  // Django case APIs will be connected later.
-
+  // Fetch only the cases Django permits this verified veterinarian to access.
   const [cases, setCases] = useState([]);
+  const [vetCasesLoading, setVetCasesLoading] = useState(false);
+  const [vetCasesError, setVetCasesError] = useState("");
+  const [vetCasesRefreshKey, setVetCasesRefreshKey] = useState(0);
 
   const [selectedCase, setSelectedCase] = useState(null);
+
+  useEffect(() => {
+    if (user?.role !== "veterinarian" || user?.is_verified !== true || currentPage !== "dashboard") {
+      return;
+    }
+
+    const controller = new AbortController();
+    setVetCasesLoading(true);
+    setVetCasesError("");
+
+    fetchAllCases(controller.signal)
+      .then((records) => {
+        if (controller.signal.aborted) return;
+        // Keep original Django fields and add the shapes used by CaseCard and dashboard.
+        setCases(records.map((record) => {
+          const normalized = normalizeCase(record);
+          const sourcePet = record.pet && typeof record.pet === "object" ? record.pet : {};
+          return {
+            ...normalized,
+            createdAt: normalized.createdAt,
+            pet: {
+              ...sourcePet,
+              id: sourcePet.id ?? normalized.petId,
+              petName: normalized.petName,
+              name: normalized.petName,
+              species: normalized.species,
+              breed: normalized.breed,
+            },
+          };
+        }));
+      })
+      .catch((error) => {
+        if (controller.signal.aborted) return;
+        setCases([]);
+        setVetCasesError(error.message || "Unable to load veterinarian cases.");
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setVetCasesLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [user?.id, user?.role, user?.is_verified, currentPage, vetCasesRefreshKey]);
 
   // =====================================================
   // RESTORE LOGIN SESSION
@@ -326,6 +474,9 @@ const App = () => {
     setUser(authenticatedUser);
 
     setSelectedCase(null);
+    setOwnerCases([]);
+    setSelectedOwnerCase(null);
+    setCaseError("");
 
     setCurrentPage("dashboard");
   };
@@ -371,6 +522,10 @@ const App = () => {
     setPets([]);
 
     setSymptomRecords([]);
+    setOwnerCases([]);
+    setSelectedOwnerCase(null);
+    setCaseError("");
+    setCaseLoading(false);
 
     setNotifications([]);
 
@@ -379,6 +534,8 @@ const App = () => {
     // Clear veterinarian data
 
     setCases([]);
+    setVetCasesError("");
+    setVetCasesLoading(false);
 
     setSelectedCase(null);
 
@@ -478,148 +635,150 @@ const App = () => {
   };
 
   // =====================================================
-  // UPDATE CASE STATUS
+  // AUTHENTICATED CLINICAL API REQUESTS
   // =====================================================
 
-  const handleUpdateCaseStatus = (
-    caseData,
-    newStatus
-  ) => {
-
-    if (!canAccessVeterinarianFeatures()) {
-      return;
+  const clinicalRequest = async (url, method, payload) => {
+    const token = sessionStorage.getItem("access_token");
+    if (!token) {
+      throw new Error("Your login session has expired. Please log in again.");
     }
 
-    setCases((previousCases) =>
-
-      previousCases.map((item) =>
-
-        item.id === caseData.id
-
-          ? {
-              ...item,
-              status: newStatus,
-            }
-
-          : item
-
-      )
-
-    );
-
-    setSelectedCase((previousCase) => {
-
-      if (
-        previousCase &&
-        previousCase.id === caseData.id
-      ) {
-
-        return {
-          ...previousCase,
-          status: newStatus,
-        };
-
-      }
-
-      return previousCase;
-
+    const response = await fetch(url, {
+      method,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify(payload),
     });
 
+    const data = await response.json().catch(() => null);
+    if (!response.ok) {
+      const message = typeof data?.detail === "string"
+        ? data.detail
+        : data && typeof data === "object"
+          ? Object.entries(data).map(([key, value]) =>
+              `${key}: ${Array.isArray(value) ? value.join(", ") : String(value)}`
+            ).join("; ")
+          : null;
+      throw new Error(message || `Unable to save (HTTP ${response.status}).`);
+    }
+    return data;
   };
 
   // =====================================================
-  // SAVE VETERINARY REVIEW
+  // UPDATE CASE STATUS — PERSIST IN MYSQL
   // =====================================================
 
-  const handleSaveVeterinaryReview = async (
-    reviewData
-  ) => {
-
+  const handleUpdateCaseStatus = async (caseData, newStatus) => {
     if (!canAccessVeterinarianFeatures()) {
-      throw new Error("Veterinarian approval required.");
+      throw new Error("Verified veterinarian access is required.");
     }
+    const caseId = caseData?.id;
+    if (!caseId) throw new Error("Missing veterinary case ID.");
 
-    // Currently saved in React state only.
-    // A Django review API must be added later.
-
-    setCases((previousCases) =>
-
-      previousCases.map((item) =>
-
-        item.id === reviewData.caseId
-
-          ? {
-              ...item,
-              status: reviewData.status,
-              clinicalAssessment:
-                reviewData.clinicalAssessment,
-              veterinarianNotes:
-                reviewData.veterinarianNotes,
-            }
-
-          : item
-
-      )
-
-    );
-
-    setSelectedCase((previousCase) => {
-
-      if (
-        previousCase &&
-        previousCase.id === reviewData.caseId
-      ) {
-
-        return {
-          ...previousCase,
-          status: reviewData.status,
-          clinicalAssessment:
-            reviewData.clinicalAssessment,
-          veterinarianNotes:
-            reviewData.veterinarianNotes,
-        };
-
-      }
-
-      return previousCase;
-
-    });
-
-    alert(
-      "Review updated in this browser session. Database saving is not connected yet."
-    );
-
+    try {
+      const saved = await clinicalRequest(
+        `${CASES_API_URL}${encodeURIComponent(caseId)}/`,
+        "PATCH",
+        { status: newStatus }
+      );
+      if (!saved || typeof saved !== "object" || saved.id == null) {
+      throw new Error("Django returned an invalid saved case response.");
+    }
+    const normalized = normalizeCase(saved);
+      setCases((previous) => previous.map((item) =>
+        String(item.id) === String(caseId) ? { ...item, ...normalized, pet: item.pet } : item
+      ));
+      setSelectedCase((previous) =>
+        previous && String(previous.id) === String(caseId)
+          ? { ...previous, ...normalized, pet: previous.pet }
+          : previous
+      );
+      return normalized;
+    } catch (error) {
+      console.error("Unable to update case status:", error);
+      alert(error.message || "Unable to update case status.");
+      throw error;
+    }
   };
 
   // =====================================================
-  // PRESCRIPTION HANDLING
+  // SAVE VETERINARY REVIEW — PERSIST IN MYSQL
   // =====================================================
 
-  const handleCreatePrescription = async (
-    prescriptionData
-  ) => {
-
+  const handleSaveVeterinaryReview = async (reviewData) => {
     if (!canAccessVeterinarianFeatures()) {
-      throw new Error("Veterinarian approval required.");
+      throw new Error("Verified veterinarian access is required.");
+    }
+    const caseId = selectedCase?.id ?? reviewData?.caseId;
+    if (selectedCase?.id && reviewData?.caseId && String(selectedCase.id) !== String(reviewData.caseId)) {
+      throw new Error("Review case does not match the selected case.");
+    }
+    if (!caseId) throw new Error("Missing veterinary case ID.");
+
+    const saved = await clinicalRequest(
+      `${CASES_API_URL}${encodeURIComponent(caseId)}/`,
+      "PATCH",
+      {
+        status: reviewData.status,
+        clinicalAssessment: reviewData.clinicalAssessment ?? "",
+        veterinarianNotes: reviewData.veterinarianNotes ?? "",
+      }
+    );
+
+    if (!saved || typeof saved !== "object" || saved.id == null) {
+      throw new Error("Django returned an invalid saved case response.");
+    }
+    const normalized = normalizeCase(saved);
+    setCases((previous) => previous.map((item) =>
+      String(item.id) === String(caseId) ? { ...item, ...normalized, pet: item.pet } : item
+    ));
+    setSelectedCase((previous) =>
+      previous && String(previous.id) === String(caseId)
+        ? { ...previous, ...normalized, pet: previous.pet }
+        : previous
+    );
+    return normalized;
+  };
+
+  // =====================================================
+  // CREATE PRESCRIPTION — PERSIST IN MYSQL
+  // =====================================================
+
+  const handleCreatePrescription = async (prescriptionData) => {
+    if (!canAccessVeterinarianFeatures()) {
+      throw new Error("Verified veterinarian access is required.");
+    }
+    const caseId = selectedCase?.id ?? prescriptionData?.caseId;
+    if (selectedCase?.id && prescriptionData?.caseId && String(selectedCase.id) !== String(prescriptionData.caseId)) {
+      throw new Error("Prescription case does not match the selected case.");
+    }
+    if (!caseId) throw new Error("Missing veterinary case ID.");
+
+    const fields = ["medication", "dosage", "frequency", "duration"];
+    for (const field of fields) {
+      if (!String(prescriptionData?.[field] ?? "").trim()) {
+        throw new Error(`Please enter ${field} before saving the prescription.`);
+      }
     }
 
-    // Do not issue prescriptions until the
-    // Django prescription API is implemented
-    // with server-side verification.
-
-    alert(
-      "Prescription submission is not enabled yet. Backend authorization and saving must be implemented first."
+    // Pet and veterinarian are assigned and validated by Django, not the browser.
+    const saved = await clinicalRequest(
+      PRESCRIPTIONS_API_URL,
+      "POST",
+      {
+        caseId,
+        medication: String(prescriptionData.medication).trim(),
+        dosage: String(prescriptionData.dosage).trim(),
+        frequency: String(prescriptionData.frequency).trim(),
+        duration: String(prescriptionData.duration).trim(),
+        instructions: String(prescriptionData.instructions ?? "").trim(),
+      }
     );
-
-    console.info(
-      "Prescription submission unavailable for case:",
-      prescriptionData.caseId
-    );
-
-    throw new Error(
-      "Prescription submission is not yet available."
-    );
-
+    return saved;
   };
 
   // =====================================================
@@ -817,6 +976,27 @@ const App = () => {
 
         </div>
 
+        <div style={{ padding: "12px 24px", background: "#f4faf6", display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
+          <div>
+            {vetCasesLoading && <span role="status" style={{ color: "#245c49" }}>Loading assigned veterinary cases...</span>}
+            {vetCasesError && <span role="alert" style={{ color: "#9c3026" }}>Unable to load cases: {vetCasesError}</span>}
+            {!vetCasesLoading && !vetCasesError && cases.length === 0 && (
+              <span style={{ color: "#526a5c" }}>No cases assigned to your veterinarian account. Check case assignment in Django Admin.</span>
+            )}
+            {!vetCasesLoading && !vetCasesError && cases.length > 0 && (
+              <span style={{ color: "#245c49" }}>{cases.length} assigned case(s) loaded from Django.</span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setVetCasesRefreshKey((value) => value + 1)}
+            disabled={vetCasesLoading}
+            style={{ padding: "10px 18px", borderRadius: 10, border: "1px solid #bdd5c5", background: "white", color: "#245c49", cursor: vetCasesLoading ? "wait" : "pointer" }}
+          >
+            {vetCasesLoading ? "Loading..." : "Refresh Cases"}
+          </button>
+        </div>
+
         <VeterinarianDashboard
           cases={cases}
           onViewCase={handleViewCase}
@@ -931,6 +1111,84 @@ const App = () => {
       />
     );
 
+  }
+
+  // =====================================================
+  // SUBMIT VETERINARY CASE (PET OWNER)
+  // =====================================================
+
+  if (currentPage === "submit-case") {
+    return (
+      <SubmitVeterinaryCase
+        pets={pets}
+        onBack={() => setCurrentPage("dashboard")}
+        onSubmitted={() => setCaseRefreshKey((value) => value + 1)}
+      />
+    );
+  }
+
+  // =====================================================
+  // CASE HISTORY (PET OWNER)
+  // =====================================================
+
+  // Read-only report for any owner case, including pending and completed.
+  if (currentPage === "owner-case-report") {
+    if (!selectedOwnerCase) {
+      return (
+        <div style={{ padding: 24, textAlign: "center" }}>
+          <p>No case selected. Please open a case from Case History.</p>
+          <button type="button" onClick={() => setCurrentPage("case-history")}>
+            Back to Case History
+          </button>
+        </div>
+      );
+    }
+    return (
+      <PetOwnerCaseReport
+        caseRecord={selectedOwnerCase}
+        onBack={() => setCurrentPage("case-history")}
+      />
+    );
+  }
+
+  if (currentPage === "case-history") {
+    return (
+      <div>
+        {caseLoading && (
+          <div role="status" style={{ padding: "16px 24px", background: "#eef8f1", color: "#245c49", textAlign: "center" }}>
+            Loading your veterinary case history...
+          </div>
+        )}
+        {caseError && (
+          <div role="alert" style={{ padding: "16px 24px", background: "#fff3ef", color: "#8b3425", textAlign: "center" }}>
+            <strong>Case History could not be loaded.</strong> {caseError}{" "}
+            <button type="button" onClick={() => setCaseRefreshKey((value) => value + 1)}
+              style={{ marginLeft: 12, padding: "8px 14px", borderRadius: 8, border: "1px solid currentColor", background: "white", cursor: "pointer" }}>
+              Retry
+            </button>
+          </div>
+        )}
+        {!caseLoading && !caseError && (
+          <CaseHistory
+            caseRecords={ownerCases.map((record) => normalizeCase(record, pets))}
+            onViewCase={(caseRecord) => {
+              if (caseRecord?.id == null) return;
+              setSelectedOwnerCase(caseRecord);
+              setCurrentPage("owner-case-report");
+            }}
+            onBack={() => setCurrentPage("dashboard")}
+          />
+        )}
+        {(caseLoading || caseError) && (
+          <div style={{ padding: "20px", textAlign: "center" }}>
+            <button type="button" onClick={() => setCurrentPage("dashboard")}
+              style={{ padding: "10px 18px", borderRadius: 10, border: "1px solid #bdd5c5", background: "white", cursor: "pointer" }}>
+              Back to Dashboard
+            </button>
+          </div>
+        )}
+      </div>
+    );
   }
 
   // =====================================================

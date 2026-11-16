@@ -1,9 +1,86 @@
-import React from "react";
+
+import React, { useState } from "react";
+import "./CaseHistoryCard.css";
+
+// =====================================================
+// PET IMAGE FALLBACKS
+// =====================================================
+
+const PET_IMAGES = {
+  dog: "https://images.unsplash.com/photo-1552053831-71594a27632d?w=600&auto=format&fit=crop&q=85",
+  cat: "https://images.unsplash.com/photo-1573865526739-10659fec78a5?w=600&auto=format&fit=crop&q=85",
+  rabbit: "https://images.unsplash.com/photo-1585110396000-c9ffd4e4b308?w=600&auto=format&fit=crop&q=85",
+  bird: "https://images.unsplash.com/photo-1444464666168-49d633b86797?w=600&auto=format&fit=crop&q=85",
+  other: "https://images.unsplash.com/photo-1457140072488-0192c1e9d33a?w=600&auto=format&fit=crop&q=85",
+};
+
+const STATUS_CONFIG = {
+  "Pending Review": {
+    label: "Pending Review",
+    className: "pending",
+    icon: "◷",
+  },
+  "Under Review": {
+    label: "Under Review",
+    className: "review",
+    icon: "◉",
+  },
+  "Treatment Recommended": {
+    label: "Treatment Recommended",
+    className: "treatment",
+    icon: "✚",
+  },
+  Completed: {
+    label: "Completed",
+    className: "completed",
+    icon: "✓",
+  },
+  Cancelled: {
+    label: "Cancelled",
+    className: "cancelled",
+    icon: "×",
+  },
+};
+
+const getSymptomName = (symptom) => {
+  if (typeof symptom === "string") {
+    return symptom.replace(/_/g, " ");
+  }
+
+  return (
+    symptom?.name ||
+    symptom?.symptom ||
+    symptom?.title ||
+    "Unnamed symptom"
+  );
+};
+
+const formatDate = (dateValue) => {
+  if (!dateValue) return "Date unavailable";
+
+  const date = new Date(dateValue);
+
+  if (Number.isNaN(date.getTime())) {
+    return "Date unavailable";
+  }
+
+  return date.toLocaleDateString("en-GB", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+};
+
+// =====================================================
+// CASE HISTORY CARD
+// =====================================================
 
 const CaseHistoryCard = ({
   caseRecord = {},
   onView,
 }) => {
+  const [imageFailed, setImageFailed] = useState(false);
+
   const pet = caseRecord.pet || {};
 
   const petName =
@@ -12,109 +89,79 @@ const CaseHistoryCard = ({
     pet.name ||
     "Unnamed Pet";
 
-  const species =
+  const species = String(
     caseRecord.species ||
     pet.species ||
-    "Not provided";
+    "other"
+  ).toLowerCase();
 
   const breed =
     caseRecord.breed ||
     pet.breed ||
-    "Not provided";
+    "Breed not provided";
+
+  const status =
+    caseRecord.status ||
+    "Pending Review";
+
+  const statusInfo = STATUS_CONFIG[status] || {
+    label: status,
+    className: "pending",
+    icon: "◷",
+  };
 
   const diagnosis =
     caseRecord.diagnosis ||
+    caseRecord.clinicalAssessment ||
     caseRecord.aiSuggestion ||
     caseRecord.aiResult?.condition ||
-    "Assessment unavailable";
+    "Awaiting veterinary assessment";
 
   const veterinarian =
     caseRecord.veterinarianName ||
     caseRecord.veterinarian ||
-    "Veterinary professional";
+    "Not assigned yet";
 
-  const status =
-    caseRecord.status ||
-    "Under Review";
-
-  const symptoms = Array.isArray(
-    caseRecord.symptoms
-  )
+  const symptoms = Array.isArray(caseRecord.symptoms)
     ? caseRecord.symptoms
     : [];
 
-  const imageCount = Array.isArray(
-    caseRecord.images
-  )
+  const imageCount = Array.isArray(caseRecord.images)
     ? caseRecord.images.length
     : Number(caseRecord.imageCount || 0);
 
-  const hasPrescription =
-    Boolean(
-      caseRecord.prescription ||
-      caseRecord.prescriptionId ||
-      caseRecord.hasPrescription
-    );
+  const hasPrescription = Boolean(
+    caseRecord.prescription ||
+    caseRecord.prescriptionId ||
+    caseRecord.hasPrescription
+  );
 
-  const createdAt = caseRecord.createdAt
-    ? new Date(caseRecord.createdAt)
-    : null;
+  const createdAt =
+    caseRecord.createdAt ||
+    caseRecord.created_at;
 
-  const formattedDate =
-    createdAt &&
-    !Number.isNaN(createdAt.getTime())
-      ? createdAt.toLocaleDateString("en-GB", {
-          day: "2-digit",
-          month: "short",
-          year: "numeric",
-        })
-      : "Date unavailable";
+  const formattedDate = formatDate(createdAt);
 
-  const getStatusClass = (value) => {
-    const normalized = String(value)
-      .toLowerCase()
-      .replace(/\s+/g, "-");
+  const caseId = caseRecord.id
+    ? `CASE-${String(caseRecord.id).padStart(6, "0")}`
+    : "CASE-PENDING";
 
-    if (
-      normalized.includes("complete") ||
-      normalized.includes("completed")
-    ) {
-      return "case-history-status completed";
-    }
+  // Prefer actual uploaded pet photos.
+  const uploadedImage =
+    caseRecord.petImage ||
+    pet.image_url ||
+    pet.imageUrl ||
+    pet.image ||
+    "";
 
-    if (
-      normalized.includes("review")
-    ) {
-      return "case-history-status review";
-    }
+  const fallbackImage =
+    PET_IMAGES[species] ||
+    PET_IMAGES.other;
 
-    if (
-      normalized.includes("treatment")
-    ) {
-      return "case-history-status treatment";
-    }
-
-    if (
-      normalized.includes("cancel")
-    ) {
-      return "case-history-status cancelled";
-    }
-
-    return "case-history-status";
-  };
-
-  const getSymptomName = (symptom) => {
-    if (typeof symptom === "string") {
-      return symptom;
-    }
-
-    return (
-      symptom?.name ||
-      symptom?.symptom ||
-      symptom?.title ||
-      "Unnamed symptom"
-    );
-  };
+  const petImage =
+    !imageFailed && uploadedImage
+      ? uploadedImage
+      : fallbackImage;
 
   const handleView = () => {
     if (typeof onView === "function") {
@@ -123,233 +170,241 @@ const CaseHistoryCard = ({
   };
 
   return (
-    <article className="case-history-card">
+    <article className="premium-case-card">
 
-      {/* Header */}
+      {/* ==========================================
+          PET PHOTO HEADER
+      ========================================== */}
 
-      <div className="case-history-card-header">
+      <div className="premium-case-image-section">
 
-        <div className="case-history-pet">
+        <img
+          src={petImage}
+          alt={`${petName} - ${species}`}
+          className="premium-case-pet-image"
+          loading="lazy"
+          onError={(event) => {
+            if (!imageFailed && uploadedImage) {
+              setImageFailed(true);
+            } else {
+              event.currentTarget.style.opacity = "0";
+            }
+          }}
+        />
 
-          <div className="case-history-pet-icon">
-            🐾
-          </div>
+        <div className="premium-case-image-overlay" />
 
-          <div>
+        <div className="premium-case-image-top">
 
-            <span>
-              Pet
+          <span className="premium-case-id">
+            <span className="premium-case-id-dot" />
+            {caseId}
+          </span>
+
+          <span
+            className={`premium-case-status ${statusInfo.className}`}
+          >
+            <span className="premium-case-status-icon">
+              {statusInfo.icon}
+            </span>
+            {statusInfo.label}
+          </span>
+
+        </div>
+
+        <div className="premium-case-image-bottom">
+
+          <div className="premium-case-pet-heading">
+            <span className="premium-case-pet-label">
+              YOUR COMPANION
             </span>
 
-            <h3>
-              {petName}
-            </h3>
+            <h3>{petName}</h3>
 
             <p>
-              {species}
-              {breed !== "Not provided"
-                ? ` • ${breed}`
-                : ""}
+              <span className="premium-case-paw">🐾</span>
+              {species.charAt(0).toUpperCase() +
+                species.slice(1)}
+              {" · "}
+              {breed}
+            </p>
+          </div>
+
+          <div className="premium-case-date-pill">
+            <span>◷</span>
+            {formattedDate}
+          </div>
+
+        </div>
+
+      </div>
+
+      {/* ==========================================
+          CARD CONTENT
+      ========================================== */}
+
+      <div className="premium-case-content">
+
+        {/* Assessment */}
+
+        <div className="premium-case-assessment">
+
+          <div className="premium-case-assessment-icon">
+            ✦
+          </div>
+
+          <div className="premium-case-assessment-text">
+
+            <span className="premium-case-section-label">
+              CLINICAL OVERVIEW
+            </span>
+
+            <h4>{diagnosis}</h4>
+
+            <p>
+              {caseRecord.clinicalAssessment
+                ? "Veterinary assessment recorded"
+                : caseRecord.aiSuggestion
+                  ? "AI-assisted preliminary information"
+                  : "Professional review pending"}
             </p>
 
           </div>
 
         </div>
 
-        <div className="case-history-header-right">
+        {/* Summary Metrics */}
 
-          <span className="case-history-date">
-            {formattedDate}
-          </span>
+        <div className="premium-case-metrics">
 
-          <span
-            className={getStatusClass(status)}
-          >
-            {status}
-          </span>
+          <div className="premium-case-metric">
 
-        </div>
+            <div className="premium-case-metric-icon symptoms">
+              🩺
+            </div>
 
-      </div>
+            <strong>{symptoms.length}</strong>
 
-      {/* Case ID */}
+            <span>Symptoms</span>
 
-      <div className="case-history-case-id">
+          </div>
 
-        <span>
-          Case ID
-        </span>
+          <div className="premium-case-metric-divider" />
 
-        <strong>
-          {caseRecord.id
-            ? `CASE-${String(
-                caseRecord.id
-              ).slice(-6)}`
-            : "CASE-PENDING"}
-        </strong>
+          <div className="premium-case-metric">
 
-      </div>
+            <div className="premium-case-metric-icon images">
+              🖼️
+            </div>
 
-      {/* Case Summary */}
+            <strong>{imageCount}</strong>
 
-      <div className="case-history-summary">
+            <span>Images</span>
 
-        <div className="case-history-summary-item">
+          </div>
 
-          <span className="case-history-summary-icon">
-            🩺
-          </span>
+          <div className="premium-case-metric-divider" />
 
-          <div>
+          <div className="premium-case-metric">
 
-            <span>
-              Preliminary Assessment
-            </span>
+            <div className="premium-case-metric-icon prescription">
+              💊
+            </div>
 
             <strong>
-              {diagnosis}
+              {hasPrescription ? "Yes" : "No"}
             </strong>
+
+            <span>Prescription</span>
 
           </div>
 
         </div>
 
-        <div className="case-history-summary-item">
+        {/* Symptoms */}
 
-          <span className="case-history-summary-icon">
-            🖼️
-          </span>
+        <div className="premium-case-symptoms-section">
 
-          <div>
+          <div className="premium-case-section-heading">
+            <span>Reported Symptoms</span>
 
-            <span>
-              Images Submitted
+            <span className="premium-case-symptom-count">
+              {symptoms.length}
             </span>
-
-            <strong>
-              {imageCount}
-            </strong>
-
           </div>
 
-        </div>
+          {symptoms.length > 0 ? (
+            <div className="premium-case-symptom-tags">
 
-        <div className="case-history-summary-item">
-
-          <span className="case-history-summary-icon">
-            💊
-          </span>
-
-          <div>
-
-            <span>
-              Prescription
-            </span>
-
-            <strong>
-              {hasPrescription
-                ? "Available"
-                : "Not issued"}
-            </strong>
-
-          </div>
-
-        </div>
-
-      </div>
-
-      {/* Symptoms */}
-
-      <div className="case-history-symptoms">
-
-        <div className="case-history-section-title">
-
-          <span>
-            Reported Symptoms
-          </span>
-
-          <strong>
-            {symptoms.length}
-          </strong>
-
-        </div>
-
-        {symptoms.length > 0 ? (
-
-          <div className="case-history-symptom-list">
-
-            {symptoms
-              .slice(0, 4)
-              .map((symptom, index) => (
-
+              {symptoms.slice(0, 4).map((symptom, index) => (
                 <span
-                  key={`${getSymptomName(
-                    symptom
-                  )}-${index}`}
-                  className="case-history-symptom"
+                  className="premium-case-symptom-tag"
+                  key={`${getSymptomName(symptom)}-${index}`}
                 >
+                  <span className="premium-case-symptom-dot" />
                   {getSymptomName(symptom)}
                 </span>
-
               ))}
 
-            {symptoms.length > 4 && (
-              <span className="case-history-symptom-more">
-                +{symptoms.length - 4} more
-              </span>
-            )}
+              {symptoms.length > 4 && (
+                <span className="premium-case-symptom-more">
+                  +{symptoms.length - 4} more
+                </span>
+              )}
 
+            </div>
+          ) : (
+            <p className="premium-case-no-symptoms">
+              No symptoms linked to this case.
+            </p>
+          )}
+
+        </div>
+
+        {/* Veterinarian */}
+
+        <div className="premium-case-vet-section">
+
+          <div className="premium-case-vet-avatar">
+            <span>✚</span>
           </div>
 
-        ) : (
+          <div className="premium-case-vet-info">
+            <span>VETERINARY PROFESSIONAL</span>
+            <strong>{veterinarian}</strong>
+          </div>
 
-          <p className="case-history-no-data">
-            No symptoms recorded.
-          </p>
-
-        )}
-
-      </div>
-
-      {/* Veterinarian */}
-
-      <div className="case-history-veterinarian">
-
-        <div className="case-history-veterinarian-icon">
-          🩺
-        </div>
-
-        <div>
-
-          <span>
-            Reviewed by
+          <span className="premium-case-vet-indicator">
+            {veterinarian === "Not assigned yet"
+              ? "Awaiting"
+              : "Assigned"}
           </span>
 
-          <strong>
-            {veterinarian}
-          </strong>
-
         </div>
 
-      </div>
+        {/* Footer */}
 
-      {/* Footer */}
+        <div className="premium-case-footer">
 
-      <div className="case-history-card-footer">
+          <div className="premium-case-footer-note">
+            <span className="premium-case-footer-dot" />
+            Veterinary case record
+          </div>
 
-        <p>
-          Historical case record
-        </p>
+          {typeof onView === "function" && (
+            <button
+              type="button"
+              className="premium-case-view-button"
+              onClick={handleView}
+            >
+              Read More
+              <span className="premium-case-button-arrow">
+                →
+              </span>
+            </button>
+          )}
 
-        {typeof onView === "function" && (
-          <button
-            type="button"
-            className="secondary-button"
-            onClick={handleView}
-          >
-            View Full Case
-          </button>
-        )}
+        </div>
 
       </div>
 

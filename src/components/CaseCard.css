@@ -1,0 +1,125 @@
+/* Happy Paws — Veterinary case cards
+   Import in src/components/CaseCard.jsx: import './CaseCard.css'; */
+
+.case-card {
+  --cc-ink: #173b39;
+  --cc-muted: #6b8581;
+  --cc-line: #e4efeb;
+  --cc-mint: #e9f8f1;
+  --cc-green: #087c66;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+  padding: clamp(20px, 2.2vw, 28px);
+  border: 1px solid var(--cc-line);
+  border-radius: 24px;
+  background: linear-gradient(155deg, #fff 0%, #fff 65%, #f8fcfa 100%);
+  box-shadow: 0 8px 28px rgba(20, 68, 56, .055);
+  color: var(--cc-ink);
+  isolation: isolate;
+  overflow: hidden;
+  animation: cc-appear .65s cubic-bezier(.2,.8,.2,1) both;
+  transition: transform .3s ease, box-shadow .3s ease, border-color .3s ease;
+}
+.case-card::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 4px;
+  background: linear-gradient(90deg, #0c8e72, #67d9ae, #b8eed6);
+  opacity: .75;
+  transition: opacity .3s ease;
+}
+.case-card::after {
+  content: '';
+  position: absolute;
+  width: 180px;
+  height: 180px;
+  right: -100px;
+  top: -105px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(78, 199, 145, .11), transparent 70%);
+  z-index: -1;
+  pointer-events: none;
+}
+.case-card:hover {
+  transform: translateY(-6px);
+  border-color: #b7e6d2;
+  box-shadow: 0 22px 50px rgba(20, 68, 56, .12);
+}
+.case-card:hover::before { opacity: 1; }
+.case-card:focus-within { border-color: #70cdb1; box-shadow: 0 0 0 3px rgba(12, 142, 114, .1), 0 15px 35px rgba(20,68,56,.09); }
+
+.case-card-header, .case-pet-section, .case-section-title, .case-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.case-card-header { flex-wrap: wrap; }
+.case-card-id { display: flex; flex-direction: column; gap: 4px; }
+.case-card-id > span { color: var(--cc-muted); font-size: 11px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
+.case-card-id strong { font-size: 15px; letter-spacing: .025em; color: #17433c; }
+.case-status { display: inline-flex; align-items: center; gap: 7px; border-radius: 999px; padding: 8px 12px; background: #edf3f7; color: #4b6170; font-size: 11px; font-weight: 800; line-height: 1.25; white-space: nowrap; }
+.case-status::before { content: ''; width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; background: currentColor; }
+.case-status.pending { background: #fff4dd; color: #94631a; }
+.case-status.progress { background: #e7f1ff; color: #2868ac; }
+.case-status.completed { background: #e1f6e9; color: #20794c; }
+
+.case-pet-section { justify-content: flex-start; padding-bottom: 18px; border-bottom: 1px solid var(--cc-line); }
+.case-pet-avatar { display: grid; place-items: center; width: 60px; height: 60px; flex: 0 0 60px; border: 1px solid #c8eedd; border-radius: 18px; background: linear-gradient(145deg, #e5f9ef, #f5fffa); font-size: 28px; box-shadow: 0 5px 12px rgba(8,124,102,.07); transition: transform .35s cubic-bezier(.2,.8,.2,1); }
+.case-card:hover .case-pet-avatar { transform: rotate(-8deg) scale(1.07); }
+.case-pet-details { min-width: 0; }
+.case-pet-details h3 { margin: 0 0 5px; color: #143c35; font-size: clamp(19px, 1.7vw, 23px); font-weight: 800; line-height: 1.2; overflow-wrap: anywhere; }
+.case-pet-details p { margin: 0; color: var(--cc-muted); font-size: 13px; line-height: 1.5; text-transform: capitalize; }
+
+.case-meta-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.case-meta-item { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; min-width: 0; min-height: 92px; padding: 14px; border: 1px solid #edf3ef; border-radius: 15px; background: #f8fbf9; transition: background .25s ease, transform .25s ease; }
+.case-meta-item:hover { background: #eff9f3; transform: translateY(-2px); }
+.case-meta-item > span { font-size: 11px; font-weight: 800; letter-spacing: .04em; color: var(--cc-muted); }
+.case-meta-item strong { font-size: 15px; font-weight: 800; color: #184b40; overflow-wrap: anywhere; line-height: 1.3; }
+.case-meta-item small { color: #7c918b; font-size: 11px; line-height: 1.4; }
+
+.case-symptoms-preview { display: flex; flex-direction: column; gap: 11px; }
+.case-section-title > span:first-child { font-size: 13px; font-weight: 800; color: #21483f; }
+.case-section-title > span:last-child { display: grid; place-items: center; min-width: 25px; height: 25px; padding: 0 7px; border-radius: 9px; background: #e9f6ee; color: #177b5e; font-size: 12px; font-weight: 800; }
+.case-symptom-tags { display: flex; flex-wrap: wrap; gap: 8px; }
+.case-symptom-tag, .case-symptom-more { display: inline-flex; align-items: center; max-width: 100%; border-radius: 10px; padding: 8px 11px; font-size: 12px; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+.case-symptom-tag { background: #edf8f3; color: #22795d; border: 1px solid #d5ebdf; }
+.case-symptom-more { background: #f1f3f6; color: #65747d; }
+.case-no-data { margin: 0; color: var(--cc-muted); font-size: 13px; }
+
+.case-ai-preview { display: flex; align-items: flex-start; gap: 12px; padding: 16px; border: 1px solid #dce8fa; border-radius: 17px; background: linear-gradient(135deg, #f1f6ff, #f8fbff); }
+.case-ai-icon { display: grid; place-items: center; width: 35px; height: 35px; flex: 0 0 35px; border-radius: 11px; color: #5a6ed3; background: #e1eaff; font-size: 20px; animation: cc-glimmer 3.8s ease-in-out infinite; }
+.case-ai-preview > div:last-child { min-width: 0; }
+.case-ai-preview > div:last-child > span { display: block; margin-bottom: 5px; color: #38568b; font-size: 12px; font-weight: 800; }
+.case-ai-preview p { margin: 0; color: #5b6d86; font-size: 12px; line-height: 1.65; overflow-wrap: anywhere; }
+
+.case-card-footer { align-items: stretch; margin-top: auto; padding-top: 18px; border-top: 1px solid var(--cc-line); flex-wrap: wrap; }
+.case-status-control { display: flex; flex-direction: column; gap: 7px; flex: 1 1 165px; min-width: 0; }
+.case-status-control label { font-size: 11px; font-weight: 800; color: #54736a; }
+.case-status-control select { width: 100%; min-height: 43px; padding: 10px 12px; border: 1px solid #d8e7e0; border-radius: 11px; background: #fff; color: #254940; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; transition: border-color .2s, box-shadow .2s; }
+.case-status-control select:hover { border-color: #8fcfb5; }
+.case-status-control select:focus-visible, .case-view-button:focus-visible { outline: 3px solid rgba(12,142,114,.25); outline-offset: 2px; }
+.case-card .case-view-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; flex: 1 1 160px; min-height: 43px; margin: 0; padding: 11px 18px; border: 0; border-radius: 11px; background: linear-gradient(110deg, #0c9375, #08735f); color: white; box-shadow: 0 6px 16px rgba(8,124,102,.17); font: inherit; font-size: 13px; font-weight: 800; line-height: 1.35; text-align: center; cursor: pointer; transition: transform .25s ease, box-shadow .25s ease, filter .25s ease; }
+.case-card .case-view-button:hover { transform: translateY(-2px); box-shadow: 0 10px 22px rgba(8,124,102,.25); filter: brightness(1.06); }
+.case-card .case-view-button:active { transform: translateY(0); }
+
+@keyframes cc-appear { from { opacity: 0; transform: translateY(20px) scale(.985); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes cc-glimmer { 0%, 100% { transform: scale(1); opacity: .85; } 50% { transform: scale(1.12) rotate(12deg); opacity: 1; } }
+
+@media (max-width: 560px) {
+  .case-card { padding: 18px; gap: 17px; border-radius: 19px; }
+  .case-pet-avatar { width: 52px; height: 52px; flex-basis: 52px; font-size: 24px; }
+  .case-meta-item { min-height: 83px; padding: 11px; }
+  .case-card-footer { flex-direction: column; }
+  .case-status-control, .case-card .case-view-button { flex-basis: auto; width: 100%; }
+}
+@media (max-width: 350px) { .case-meta-grid { grid-template-columns: 1fr; } .case-status { white-space: normal; } }
+@media (prefers-reduced-motion: reduce) {
+  .case-card, .case-ai-icon { animation: none !important; }
+  .case-card, .case-card *, .case-card::before { transition-duration: .01ms !important; }
+  .case-card:hover, .case-meta-item:hover, .case-card:hover .case-pet-avatar { transform: none; }
+}

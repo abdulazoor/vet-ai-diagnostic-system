@@ -523,6 +523,12 @@ const PetOwnerDashboard = ({ onNavigate, onLogout }) => {
         /* FUTURE MODULE */
 
         .pet-future-card {
+          width: 100%;
+          text-align: left;
+          font-family: inherit;
+          color: inherit;
+          cursor: pointer;
+          transition: transform .3s ease, box-shadow .3s ease, border-color .3s ease;
           position: relative;
           display: flex;
           align-items: center;
@@ -533,6 +539,12 @@ const PetOwnerDashboard = ({ onNavigate, onLogout }) => {
           border-radius: 23px;
           background: rgba(255,255,255,.72);
           animation: petRise .8s .55s both;
+        }
+
+        .pet-future-card:hover {
+          transform: translateY(-5px);
+          border-color: #a8d8bd;
+          box-shadow: 0 16px 35px rgba(46,96,62,.1);
         }
 
         .pet-future-icon {
@@ -1053,8 +1065,32 @@ const PetOwnerDashboard = ({ onNavigate, onLogout }) => {
           </button>
         </div>
 
-        {/* DISABLED CASE HISTORY */}
-        <div className="pet-future-card">
+        {/* SUBMIT VETERINARY CASE — ACTIVE NAVIGATION */}
+        <button
+          type="button"
+          className="pet-future-card"
+          onClick={() => onNavigate("submit-case")}
+        >
+          <div className="pet-future-icon">📨</div>
+
+          <div className="pet-future-text">
+            <h3>Submit Veterinary Case</h3>
+            <p>
+              Send your saved pet symptoms and/or images to a veterinarian for review.
+            </p>
+          </div>
+
+          <span className="pet-coming-soon">
+            Submit Case →
+          </span>
+        </button>
+
+        {/* CASE HISTORY — ACTIVE NAVIGATION */}
+        <button
+          type="button"
+          className="pet-future-card"
+          onClick={() => onNavigate("case-history")}
+        >
           <div className="pet-future-icon">📋</div>
 
           <div className="pet-future-text">
@@ -1066,9 +1102,9 @@ const PetOwnerDashboard = ({ onNavigate, onLogout }) => {
           </div>
 
           <span className="pet-coming-soon">
-            Future module
+            View History →
           </span>
-        </div>
+        </button>
 
         {/* FOOTER */}
         <div className="pet-dashboard-footer">

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import "./VeterinarianCaseDetails.css";
 
 const VeterinarianCaseDetails = ({
@@ -19,9 +19,17 @@ const VeterinarianCaseDetails = ({
   );
 
   const [isSaving, setIsSaving] = useState(false);
+  const [reviewMessage, setReviewMessage] = useState("");
+  const [reviewError, setReviewError] = useState("");
+  const [imageSources, setImageSources] = useState({});
+  const [imageErrors, setImageErrors] = useState({});
 
   const [showPrescriptionForm, setShowPrescriptionForm] =
     useState(false);
+
+  const [prescriptionMessage, setPrescriptionMessage] = useState("");
+  const [prescriptionError, setPrescriptionError] = useState("");
+  const [isSubmittingPrescription, setIsSubmittingPrescription] = useState(false);
 
   const [prescription, setPrescription] = useState({
     medication: "",
@@ -110,33 +118,116 @@ const VeterinarianCaseDetails = ({
     });
   }, [caseData]);
 
-  const getImageSource = (image) => {
-    if (typeof image === "string") {
-      return image;
+  // Image URLs are private Django endpoints. Browser <img> requests do not
+  // attach the JWT header, so fetch each image as a Blob first.
+  const imageRequests = useMemo(() => images.map((image, index) => {
+    const id = typeof image === "object" ? (image?.id ?? image?.analysisId ?? image?.imageAnalysisId) : null;
+    const supplied = typeof image === "string" ? image : (
+      image?.imageUrl || image?.image_url || image?.preview || image?.url || image?.src || ""
+    );
+    const endpoint = id != null ? `/api/image-analyses/${encodeURIComponent(id)}/image/` : supplied;
+    return { key: String(id ?? index), endpoint };
+  }), [caseData?.images]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const controller = new AbortController();
+    const createdUrls = [];
+    setImageSources({});
+    setImageErrors({});
+
+    async function loadImages() {
+      const token = sessionStorage.getItem("access_token");
+      await Promise.all(imageRequests.map(async ({ key, endpoint }) => {
+        if (!endpoint) {
+          if (!cancelled) setImageErrors(old => ({ ...old, [key]: "Image address unavailable." }));
+          return;
+        }
+        if (endpoint.startsWith("blob:") || endpoint.startsWith("data:")) {
+          if (!cancelled) setImageSources(old => ({ ...old, [key]: endpoint }));
+          return;
+        }
+        try {
+          if (!token) throw new Error("Please log in again to view protected images.");
+          const url = new URL(endpoint, "http://127.0.0.1:8000");
+          if (url.origin !== "http://127.0.0.1:8000" || !url.pathname.startsWith("/api/image-analyses/")) {
+            throw new Error("Unrecognized private image URL.");
+          }
+          const response = await fetch(url.href, {
+            headers: { Authorization: `Bearer ${token}` },
+            signal: controller.signal,
+          });
+          if (!response.ok) throw new Error(`Image access failed (${response.status}).`);
+          const blob = await response.blob();
+          if (!blob.type.startsWith("image/")) throw new Error("Server did not return an image.");
+          if (cancelled) return;
+          const objectUrl = URL.createObjectURL(blob);
+          createdUrls.push(objectUrl);
+          setImageSources(old => ({ ...old, [key]: objectUrl }));
+        } catch (error) {
+          if (!cancelled && error.name !== "AbortError") {
+            setImageErrors(old => ({ ...old, [key]: error.message }));
+          }
+        }
+      }));
+    }
+    loadImages();
+    return () => {
+      cancelled = true;
+      controller.abort();
+      createdUrls.forEach(url => URL.revokeObjectURL(url));
+    };
+  }, [imageRequests]);
+
+  useEffect(() => {
+    setReviewNotes(caseData?.veterinarianNotes || "");
+    setClinicalAssessment(caseData?.clinicalAssessment || "");
+    setCaseStatus(caseData?.status || "Pending Review");
+    setReviewMessage("");
+    setReviewError("");
+    setPrescriptionMessage("");
+    setPrescriptionError("");
+    setShowPrescriptionForm(false);
+    setPrescription({ medication: "", dosage: "", frequency: "", duration: "", instructions: "" });
+  }, [caseData?.id]);
+
+  // The parent App.jsx owns the authenticated PATCH request and state sync.
+  // Calling it exactly once prevents duplicate writes and inconsistent messages.
+  const handleSaveReview = async () => {
+    if (isSaving) return;
+    setReviewError("");
+    setReviewMessage("");
+
+    if (!caseData?.id) {
+      setReviewError("Case ID is missing.");
+      return;
+    }
+    if (caseStatus === "Completed" && !clinicalAssessment.trim()) {
+      setReviewError("Enter a clinical assessment before completing the case.");
+      return;
+    }
+    if (typeof onSaveReview !== "function") {
+      setReviewError("Review saving is unavailable. Check the App.jsx integration.");
+      return;
     }
 
-    return (
-      image?.preview ||
-      image?.url ||
-      image?.src ||
-      ""
-    );
-  };
-
-  const handleSaveReview = async () => {
     setIsSaving(true);
-
-    const reviewData = {
-      caseId: caseData?.id || null,
-      status: caseStatus,
-      clinicalAssessment,
-      veterinarianNotes: reviewNotes,
-    };
-
     try {
-      if (typeof onSaveReview === "function") {
-        await onSaveReview(reviewData);
+      const saved = await onSaveReview({
+        caseId: caseData.id,
+        status: caseStatus,
+        clinicalAssessment: clinicalAssessment.trim(),
+        veterinarianNotes: reviewNotes.trim(),
+      });
+      if (!saved || typeof saved !== "object") {
+        throw new Error("The server did not confirm the saved veterinary review.");
       }
+      setCaseStatus(saved.status ?? caseStatus);
+      setClinicalAssessment(saved.clinicalAssessment ?? clinicalAssessment);
+      setReviewNotes(saved.veterinarianNotes ?? reviewNotes);
+      setReviewMessage("Veterinary review saved successfully to the database.");
+    } catch (error) {
+      setReviewError(error?.message || "Unable to save veterinary review.");
     } finally {
       setIsSaving(false);
     }
@@ -151,22 +242,50 @@ const VeterinarianCaseDetails = ({
     }));
   };
 
+  // App.jsx sends one authenticated POST and Django verifies case assignment.
   const handleCreatePrescription = async (event) => {
     event.preventDefault();
+    if (isSubmittingPrescription) return;
+    setPrescriptionMessage("");
+    setPrescriptionError("");
 
-    const prescriptionData = {
-      caseId: caseData?.id || null,
-      petId: pet?.id || null,
-      ...prescription,
-    };
-
-    if (typeof onCreatePrescription === "function") {
-      await onCreatePrescription(
-        prescriptionData
-      );
+    if (!caseData?.id) {
+      setPrescriptionError("Case ID is missing.");
+      return;
+    }
+    if (caseStatus === "Cancelled") {
+      setPrescriptionError("Prescriptions cannot be issued for cancelled cases.");
+      return;
+    }
+    if (typeof onCreatePrescription !== "function") {
+      setPrescriptionError("Prescription saving is unavailable. Check the App.jsx integration.");
+      return;
     }
 
-    setShowPrescriptionForm(false);
+    const payload = Object.fromEntries(
+      Object.entries(prescription).map(([key, value]) => [key, String(value ?? "").trim()])
+    );
+    for (const field of ["medication", "dosage", "frequency", "duration"]) {
+      if (!payload[field]) {
+        setPrescriptionError(`Please enter ${field} before issuing the prescription.`);
+        return;
+      }
+    }
+
+    setIsSubmittingPrescription(true);
+    try {
+      const saved = await onCreatePrescription({ caseId: caseData.id, ...payload });
+      if (!saved || saved.id == null) {
+        throw new Error("The server did not confirm the saved prescription.");
+      }
+      setPrescriptionMessage(`Prescription #${saved.id} issued and saved successfully.`);
+      setPrescription({ medication: "", dosage: "", frequency: "", duration: "", instructions: "" });
+      setShowPrescriptionForm(false);
+    } catch (error) {
+      setPrescriptionError(error?.message || "Unable to issue prescription.");
+    } finally {
+      setIsSubmittingPrescription(false);
+    }
   };
 
   const handleBack = () => {
@@ -514,8 +633,11 @@ const VeterinarianCaseDetails = ({
               {images.map(
                 (image, index) => {
 
-                  const source =
-                    getImageSource(image);
+                  const imageId = typeof image === "object"
+                    ? (image?.id ?? image?.analysisId ?? image?.imageAnalysisId)
+                    : null;
+                  const imageKey = String(imageId ?? index);
+                  const source = imageSources[imageKey];
 
                   return (
                     <div
@@ -531,8 +653,8 @@ const VeterinarianCaseDetails = ({
                           }`}
                         />
                       ) : (
-                        <div className="case-image-placeholder">
-                          🖼️
+                        <div className="case-image-placeholder" role="status">
+                          🖼️ {imageErrors[imageKey] || "Loading protected image…"}
                         </div>
                       )}
 
@@ -719,6 +841,8 @@ const VeterinarianCaseDetails = ({
           </div>
 
           <div className="veterinarian-review-card">
+            {reviewError && <p role="alert" style={{color:"#a12828",fontWeight:700}}>{reviewError}</p>}
+            {reviewMessage && <p role="status" style={{color:"#176b45",fontWeight:700}}>{reviewMessage}</p>}
 
             <div className="review-form-field">
 
@@ -844,6 +968,12 @@ const VeterinarianCaseDetails = ({
 
           </div>
 
+          {prescriptionMessage && (
+            <p role="status" style={{ color: "#176b45", fontWeight: 700, marginBottom: 16 }}>
+              {prescriptionMessage}
+            </p>
+          )}
+
           {!showPrescriptionForm ? (
 
             <div className="prescription-start-card">
@@ -859,9 +989,9 @@ const VeterinarianCaseDetails = ({
                 </h3>
 
                 <p>
-                  Add medication, dosage, frequency,
-                  duration, and instructions for
-                  the pet owner.
+                  Enter medication, dosage, frequency, duration, and
+                  treatment instructions. Your prescription will be saved
+                  securely to the veterinary case after submission.
                 </p>
 
               </div>
@@ -869,9 +999,7 @@ const VeterinarianCaseDetails = ({
               <button
                 type="button"
                 className="auth-button"
-                onClick={() =>
-                  setShowPrescriptionForm(true)
-                }
+                onClick={() => { setPrescriptionError(""); setPrescriptionMessage(""); setShowPrescriptionForm(true); }}
               >
                 + Create Prescription
               </button>
@@ -902,11 +1030,8 @@ const VeterinarianCaseDetails = ({
                 <button
                   type="button"
                   className="secondary-button"
-                  onClick={() =>
-                    setShowPrescriptionForm(
-                      false
-                    )
-                  }
+                  onClick={() => setShowPrescriptionForm(false)}
+                  disabled={isSubmittingPrescription}
                 >
                   Cancel
                 </button>
@@ -1042,25 +1167,29 @@ const VeterinarianCaseDetails = ({
 
               </div>
 
+              {prescriptionError && (
+                <p role="alert" style={{ color: "#a12828", fontWeight: 700 }}>
+                  {prescriptionError}
+                </p>
+              )}
+
               <div className="review-actions">
 
                 <button
                   type="button"
                   className="secondary-button"
-                  onClick={() =>
-                    setShowPrescriptionForm(
-                      false
-                    )
-                  }
+                  onClick={() => setShowPrescriptionForm(false)}
+                  disabled={isSubmittingPrescription}
                 >
-                  Cancel
+                  Close Draft
                 </button>
 
                 <button
                   type="submit"
                   className="auth-button"
+                  disabled={isSubmittingPrescription}
                 >
-                  Save Prescription
+                  {isSubmittingPrescription ? "Saving Prescription..." : "Issue & Save Prescription"}
                 </button>
 
               </div>

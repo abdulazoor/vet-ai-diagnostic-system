@@ -3,15 +3,18 @@
 Authentication API URLs
 ==========================================================
 Project:
-AI-Powered Veterinary Diagnostic and Prescription
-Support System Using Image Analysis and Symptom Data
+Happy Paws - AI-Powered Veterinary Diagnostic and
+Prescription Support System Using Image Analysis
+and Symptom Data
 
 Features:
 - Pet Owner and Veterinarian Registration
 - Email-Based JWT Login
-- JWT Token Refresh
+- JWT Access Token Refresh
 - Authenticated User Profile
-- Logout with Refresh Token Blacklisting
+- JWT Logout with Refresh Token Blacklisting
+- Verified Veterinarian Directory
+
 ==========================================================
 """
 
@@ -26,6 +29,7 @@ from .views import (
     EmailLoginView,
     ProfileView,
     LogoutView,
+    VerifiedVeterinarianListView,
 )
 
 
@@ -53,7 +57,7 @@ urlpatterns = [
     ),
 
     # ------------------------------------------------------
-    # 2. EMAIL-BASED LOGIN
+    # 2. EMAIL-BASED JWT LOGIN
     # POST /api/auth/login/
     # ------------------------------------------------------
     path(
@@ -90,6 +94,22 @@ urlpatterns = [
         "logout/",
         LogoutView.as_view(),
         name="logout",
+    ),
+
+    # ------------------------------------------------------
+    # 6. VERIFIED VETERINARIAN DIRECTORY
+    # GET /api/auth/veterinarians/
+    #
+    # Retrieves active and verified veterinarians
+    # for the searchable veterinarian selector
+    # in SubmitVeterinaryCase.jsx.
+    #
+    # Requires JWT authentication.
+    # ------------------------------------------------------
+    path(
+        "veterinarians/",
+        VerifiedVeterinarianListView.as_view(),
+        name="verified-veterinarians",
     ),
 
 ]

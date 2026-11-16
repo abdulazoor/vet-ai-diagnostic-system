@@ -1,0 +1,78 @@
+/* HAPPY PAWS — Submit Veterinary Case | Complete production stylesheet */
+.svc-page{--svc-green:#187a55;--svc-dark:#173b2e;--svc-muted:#60796b;--svc-line:#dcebe1;min-height:100vh;padding:40px 20px 76px;background:radial-gradient(ellipse at 5% 0%,#e6f8ed 0,transparent 36%),radial-gradient(ellipse at 100% 30%,#effaf5 0,transparent 35%),#f6faf7;color:var(--svc-dark);font-family:inherit;box-sizing:border-box}
+.svc-page *{box-sizing:border-box}
+.svc-shell{width:100%;max-width:920px;margin:0 auto;animation:svc-page-enter .55s cubic-bezier(.2,.8,.2,1) both}
+.svc-back{display:inline-flex;align-items:center;gap:8px;border:0;background:transparent;color:#277453;cursor:pointer;font:inherit;font-size:14px;font-weight:750;padding:10px 0;transition:color .2s,transform .2s}
+.svc-back:hover{color:#124e37;transform:translateX(-3px)}
+.svc-heading{padding:22px 0 30px}
+.svc-eyebrow{display:inline-block;color:#31805c;font-size:11px;font-weight:850;letter-spacing:2px;text-transform:uppercase}
+.svc-heading h1{margin:12px 0;font-size:clamp(30px,5vw,46px);line-height:1.16;letter-spacing:-.035em;font-weight:850;color:#163b2c}
+.svc-heading p{max-width:690px;margin:0;color:#60776b;font-size:15px;line-height:1.75}
+.svc-panel{padding:clamp(22px,4vw,42px);background:#fff;border:1px solid #d9e9df;border-radius:26px;box-shadow:0 18px 55px rgba(22,77,49,.075),0 2px 10px rgba(22,77,49,.025)}
+.svc-field{display:flex;flex-direction:column;gap:10px;margin:10px 0 26px;color:#244b39;font-size:15px;font-weight:750}
+.svc-field>span{color:#244b39}
+.svc-field select,.svc-field textarea{display:block;width:100%;min-width:0;border:1px solid #c9ded0;border-radius:13px;background:#fff;color:#173e30;padding:14px 16px;font:inherit;font-weight:450;line-height:1.5;outline:0;transition:border-color .22s,box-shadow .22s,background .22s}
+.svc-field select{min-height:53px;cursor:pointer}
+.svc-field textarea{min-height:125px;resize:vertical}
+.svc-field select:hover,.svc-field textarea:hover{border-color:#9ec9b0}
+.svc-field select:focus,.svc-field textarea:focus{border-color:#268b61;box-shadow:0 0 0 4px rgba(38,139,97,.13)}
+.svc-field textarea::placeholder{color:#8ca196}
+.svc-section{padding:26px 0;border-top:1px solid #e6efe9}
+.svc-section h2{margin:0 0 7px;color:#204c38;font-size:19px;font-weight:800;line-height:1.35;letter-spacing:-.012em}
+.svc-section>p{margin:0 0 15px;color:#657e70;font-size:14px;line-height:1.65}
+.svc-option{display:flex;align-items:flex-start;gap:13px;padding:15px 16px;margin:10px 0;border:1px solid #dcebe1;border-radius:14px;background:#fff;cursor:pointer;transition:background .2s,border-color .2s,box-shadow .2s,transform .2s}
+.svc-option:hover{background:#f6fcf8;border-color:#9ccbb0;transform:translateY(-1px)}
+.svc-option:has(input:checked){background:#eef9f1;border-color:#43a476;box-shadow:0 0 0 1px rgba(36,131,87,.08)}
+.svc-option input[type=checkbox]{width:19px;height:19px;margin:3px 0 0;flex-shrink:0;accent-color:#218257;cursor:pointer}
+.svc-option span{display:flex;flex-direction:column;gap:5px;min-width:0}
+.svc-option strong{color:#234c39;font-size:14px;line-height:1.5;font-weight:750;overflow-wrap:anywhere}
+.svc-option small{color:#708678;font-size:12px;line-height:1.6;overflow-wrap:anywhere}
+.svc-hint{color:#718478;font-size:13px;line-height:1.7}
+.svc-error{margin:0 0 20px;padding:14px 16px;background:#fff1ed;border:1px solid #efc4b7;border-radius:12px;color:#9a3529;font-size:14px;line-height:1.6;overflow-wrap:anywhere}
+.svc-primary{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:52px;padding:14px 25px;border:0;border-radius:13px;background:linear-gradient(135deg,#29966a,#176f4c);color:#fff;font:inherit;font-size:15px;font-weight:800;line-height:1.4;cursor:pointer;box-shadow:0 9px 22px rgba(23,111,76,.18);transition:transform .22s,box-shadow .22s,filter .22s}
+.svc-primary:hover:not(:disabled){transform:translateY(-2px);filter:brightness(1.05);box-shadow:0 14px 26px rgba(23,111,76,.24)}
+.svc-primary:active:not(:disabled){transform:translateY(0)}
+.svc-primary:disabled{opacity:.55;cursor:not-allowed;box-shadow:none}
+.svc-primary:focus-visible,.svc-back:focus-visible,.svc-option:focus-within{outline:3px solid rgba(35,145,92,.38);outline-offset:3px}
+.svc-success{background:linear-gradient(155deg,#f8fffa,#fff);border-color:#a9d9bc;animation:svc-page-enter .45s ease both}
+.svc-success h2{margin:0 0 14px;color:#1d7c50;font-size:clamp(22px,3vw,27px)}
+.svc-success p{margin:0 0 14px;color:#4e705d;font-size:15px;line-height:1.75}
+.svc-success .svc-primary{margin-top:12px}
+/* Step 5 — Verified veterinarian searchable combobox */
+.svc-vet-section{position:relative;margin:25px 0 27px;padding:25px;border:1px solid #cce9d8;border-radius:20px;background:linear-gradient(145deg,#f1fcf6 0%,#fff 80%);animation:svc-page-enter .5s ease both}
+.svc-vet-heading-row{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
+.svc-vet-heading-row h2{margin:0 0 7px;color:#1c5339}
+.svc-vet-heading-row p{margin:0 0 17px;color:#617b6e;font-size:14px;line-height:1.6}
+.svc-vet-icon{display:grid;place-items:center;flex-shrink:0;width:54px;height:54px;border:1px solid #ccebd9;border-radius:16px;background:#e3f8ec;font-size:27px;box-shadow:0 5px 15px rgba(30,117,75,.06)}
+.svc-vet-combobox{position:relative;min-width:0}
+.svc-vet-search-label{display:block;margin-bottom:9px;color:#28503c;font-size:14px;font-weight:750}
+.svc-vet-input-wrap{display:flex;align-items:center;gap:10px;min-height:54px;padding:0 13px;border:1px solid #bddbca;border-radius:13px;background:#fff;transition:border-color .2s,box-shadow .2s}
+.svc-vet-input-wrap:hover{border-color:#9bcdb1}
+.svc-vet-input-wrap:focus-within{border-color:#218e60;box-shadow:0 0 0 4px rgba(33,142,96,.12)}
+.svc-vet-input-wrap>span{flex-shrink:0;color:#268c61;font-size:22px}
+.svc-vet-input-wrap input{width:100%;min-width:0;flex:1;border:0!important;outline:0!important;box-shadow:none!important;background:transparent!important;color:#1b4030;font:inherit;font-size:14px;padding:14px 0}
+.svc-vet-input-wrap input::placeholder{color:#91a599}
+.svc-vet-toggle{display:grid;place-items:center;flex-shrink:0;min-width:36px;min-height:36px;padding:7px 10px;border:0;border-radius:9px;background:#e9f7ee;color:#207b53;cursor:pointer;font-size:17px;transition:background .2s,transform .2s}
+.svc-vet-toggle:hover{background:#d8f0e2;transform:translateY(-1px)}
+.svc-vet-options{position:absolute;top:calc(100% + 8px);left:0;right:0;z-index:40;max-height:290px;overflow:auto;overscroll-behavior:contain;padding:7px;border:1px solid #d4e9dc;border-radius:15px;background:#fff;box-shadow:0 20px 45px rgba(17,67,42,.18);animation:svc-dropdown-enter .18s ease both}
+.svc-vet-option{display:flex;align-items:center;gap:12px;width:100%;padding:12px;border:0;border-radius:11px;background:#fff;color:#244534;text-align:left;font:inherit;cursor:pointer;transition:background .18s,transform .18s}
+.svc-vet-option:hover,.svc-vet-option.is-active,.svc-vet-option:focus-visible{background:#eaf8ef;outline:none}
+.svc-vet-option:hover{transform:translateX(2px)}
+.svc-vet-avatar{display:grid;place-items:center;flex-shrink:0;width:44px;height:44px;border-radius:13px;background:linear-gradient(140deg,#d9f4e5,#edf9f1);color:#1d7851;font-size:21px}
+.svc-vet-option-copy,.svc-vet-selected>div{display:flex;flex:1;flex-direction:column;gap:4px;min-width:0}
+.svc-vet-option-copy strong,.svc-vet-selected strong{color:#1d4633;font-size:14px;font-weight:800;overflow-wrap:anywhere}
+.svc-vet-option-copy small,.svc-vet-selected small{color:#708578;font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.svc-vet-check{flex-shrink:0;color:#168c59;font-size:21px;font-weight:850}
+.svc-vet-empty{margin:0;padding:16px;color:#657d70;font-size:14px;line-height:1.6}
+.svc-vet-selected{display:flex;align-items:center;gap:13px;margin-top:14px;padding:14px;border:1px solid #b4e2c7;border-radius:14px;background:#eaf8ef;animation:svc-page-enter .3s ease both}
+.svc-vet-selected>button{flex-shrink:0;padding:8px;border:0;border-radius:8px;background:transparent;color:#557b66;font-size:18px;cursor:pointer;transition:background .2s,color .2s}
+.svc-vet-selected>button:hover{background:#d6f0e0;color:#215d40}
+.svc-vet-selected>button:focus-visible,.svc-vet-toggle:focus-visible{outline:3px solid #62b88a;outline-offset:2px}
+.svc-character-count{display:block;margin-top:7px;color:#728679;text-align:right;font-size:12px;font-weight:500}
+.svc-success-icon{display:grid;place-items:center;width:58px;height:58px;margin-bottom:17px;border-radius:50%;background:#ddf6e6;color:#168753;font-size:30px;font-weight:800}
+.svc-care-notice{margin:15px 0 23px;padding:14px 17px;border-left:4px solid #48a27b;border-radius:9px;background:#f1f8f5;color:#587569}
+@keyframes svc-page-enter{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
+@keyframes svc-dropdown-enter{from{opacity:0;transform:translateY(-6px) scale(.99)}to{opacity:1;transform:translateY(0) scale(1)}}
+@media(max-width:768px){.svc-page{padding:25px 16px 55px}.svc-heading{padding:15px 0 23px}.svc-section h2{font-size:18px}.svc-panel{border-radius:20px}.svc-vet-section{padding:20px}}
+@media(max-width:480px){.svc-page{padding:18px 12px 40px}.svc-heading h1{font-size:29px}.svc-heading p{font-size:14px}.svc-panel{padding:21px 16px;border-radius:17px}.svc-option{padding:12px}.svc-primary{width:100%}.svc-back{font-size:13px}.svc-vet-section{padding:16px;margin:20px 0}.svc-vet-icon{width:43px;height:43px;font-size:21px}.svc-vet-option{padding:10px}.svc-vet-selected{align-items:flex-start}.svc-vet-options{max-height:240px}.svc-vet-heading-row h2{font-size:17px}}
+@media(prefers-reduced-motion:reduce){.svc-page *,.svc-page *::before,.svc-page *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}

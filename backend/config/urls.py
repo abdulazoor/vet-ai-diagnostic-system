@@ -13,6 +13,8 @@ API Modules:
 2. Pet Profile Management
 3. Pet Image Analysis
 4. Pet Symptom Data Management
+5. Veterinary Case Management
+6. Veterinary Prescription Management
 
 Framework:
 Django REST Framework
@@ -38,8 +40,9 @@ urlpatterns = [
     # 2. AUTHENTICATION APIs
     # =====================================================
 
-    # User registration, login, JWT token refresh,
-    # profile management, and logout.
+    # Registration, login, JWT token refresh,
+    # user profile, logout, and verified
+    # veterinarian directory.
 
     path(
         "api/auth/",
@@ -50,7 +53,7 @@ urlpatterns = [
     # 3. PET PROFILE APIs
     # =====================================================
 
-    # Register, retrieve, update, and delete pet profiles.
+    # Register, retrieve, update, and delete pets.
 
     path(
         "api/pets/",
@@ -61,8 +64,12 @@ urlpatterns = [
     # 4. PET IMAGE ANALYSIS APIs
     # =====================================================
 
-    # Upload and retrieve diagnostic images.
-    # Private images are accessed through authenticated APIs.
+    # Upload diagnostic images and retrieve
+    # private images through authenticated APIs.
+    #
+    # IMPORTANT:
+    # Preserve this route because it supports
+    # the working veterinarian image display.
 
     path(
         "api/image-analyses/",
@@ -73,12 +80,41 @@ urlpatterns = [
     # 5. PET SYMPTOM DATA APIs
     # =====================================================
 
-    # Save, retrieve, update, and delete symptom records.
-    # Records are restricted to the authenticated pet owner.
+    # Create, retrieve, update, and delete
+    # symptom records belonging to pet owners.
 
     path(
         "api/symptoms/",
         include("pets.symptom_urls"),
+    ),
+
+    # =====================================================
+    # 6. VETERINARY CASE MANAGEMENT APIs
+    # =====================================================
+
+    # Submit veterinary cases, retrieve authorized
+    # cases, and save assigned veterinarian reviews.
+
+    path(
+        "api/cases/",
+        include("pets.case_urls"),
+    ),
+
+    # =====================================================
+    # 7. VETERINARY PRESCRIPTION MANAGEMENT APIs
+    # =====================================================
+
+    # Create and retrieve veterinary prescriptions.
+    #
+    # Only authorized veterinarians can issue
+    # prescriptions for their assigned cases.
+    #
+    # Pet owners can view prescriptions
+    # associated with their own cases.
+
+    path(
+        "api/prescriptions/",
+        include("pets.prescription_urls"),
     ),
 
 ]
