@@ -11,13 +11,19 @@ Prescription Support System
 API Modules:
 1. Authentication
 2. Pet Profile Management
-3. Pet Image Analysis
+3. Pet Image Analysis and AI Prediction
 4. Pet Symptom Data Management
 5. Veterinary Case Management
 6. Veterinary Prescription Management
 
 Framework:
 Django REST Framework
+
+AI Integration:
+The image analysis router automatically exposes
+the AI prediction endpoint defined in views.py.
+
+All existing URL routes are preserved.
 =====================================================
 """
 
@@ -61,11 +67,21 @@ urlpatterns = [
     ),
 
     # =====================================================
-    # 4. PET IMAGE ANALYSIS APIs
+    # 4. PET IMAGE ANALYSIS AND AI PREDICTION APIs
     # =====================================================
 
-    # Upload diagnostic images and retrieve
-    # private images through authenticated APIs.
+    # Existing image APIs:
+    # - Upload diagnostic images
+    # - List uploaded images
+    # - Retrieve image analysis records
+    # - Securely retrieve private images
+    # - Delete uploaded images
+    #
+    # New AI endpoint:
+    # POST /api/image-analyses/{id}/predict/
+    #
+    # This endpoint is registered automatically
+    # through PetImageAnalysisViewSet.predict().
     #
     # IMPORTANT:
     # Preserve this route because it supports

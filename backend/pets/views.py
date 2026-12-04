@@ -1,5 +1,7 @@
 
 import mimetypes
+import logging
+
 
 from django.http import FileResponse, Http404
 from django.utils import timezone
@@ -32,6 +34,148 @@ from .serializers import (
     VeterinaryCaseSerializer,
     PrescriptionSerializer,
 )
+
+
+logger = logging.getLogger(__name__)
+
+
+def _refresh_case_ai(case):
+    """Update only preliminary AI fields, never clinical review or prescriptions."""
+    if case.pet.species not in ("dog", "cat", "rabbit","hamster"):
+        return
+
+    images = list(case.image_analyses.filter(
+        status="completed"
+    ).exclude(ai_prediction="").order_by("-created_at"))
+    symptoms = list(case.symptom_records.all().order_by("-created_at"))
+
+    if not images:
+        # Preserve an existing assessment rather than silently erase it.
+        return
+
+    latest = images[0]
+    confidence = (
+        f"{latest.confidence_score * 100:.2f}%"
+        if latest.confidence_score is not None else "Unavailable"
+    )
+    lines = [
+        "PRELIMINARY AI-ASSISTED ASSESSMENT",
+        "",
+        f"Pet: {case.pet.name}",
+        "",
+        "IMAGE ANALYSIS",
+        f"Predicted category: {latest.ai_prediction}",
+        f"Model confidence: {confidence}",
+        "",
+        "OWNER-REPORTED SYMPTOMS",
+    ]
+    if symptoms:
+        for symptom in symptoms:
+            names = symptom.symptoms or []
+            if not isinstance(names, list):
+                names = [str(names)]
+            lines.extend([
+                f"Symptoms: {', '.join(map(str, names)) or 'Not specified'}",
+                f"Duration: {symptom.duration or 'Not specified'}",
+                f"Severity: {symptom.severity or 'Not specified'}",
+                f"Additional details: {symptom.additional_details or 'None provided'}",
+                "",
+            ])
+    else:
+        lines.extend(["No symptoms linked to this case.", ""])
+
+    lines.extend([
+        "INTEGRATED OBSERVATION",
+        "The image classifier suggests the category shown above. "
+        "Owner-reported symptoms are listed separately and have not been "
+        "independently diagnosed by AI. These observations do not confirm "
+        "a diagnosis.",
+        "",
+        "VETERINARY REVIEW REQUIRED",
+        "A veterinarian must examine the pet and decide whether testing "
+        "or treatment is appropriate. Model confidence is not clinical certainty.",
+    ])
+    new_summary = "\n".join(lines)
+    if case.ai_suggestion != new_summary or case.assessment_status != "Completed":
+        case.ai_suggestion = new_summary
+        case.assessment_status = "Completed"
+        case.save(update_fields=["ai_suggestion", "assessment_status"])
+
+
+def _refresh_cases_for_image(record):
+    for case in VeterinaryCase.objects.filter(
+        image_analyses=record,
+        owner_id=record.owner_id,
+        pet_id=record.pet_id,
+    ).select_related("pet").distinct():
+        _refresh_case_ai(case)
+
+
+def _refresh_cases_for_symptom(record):
+    for case in VeterinaryCase.objects.filter(
+        symptom_records=record,
+        owner_id=record.owner_id,
+        pet_id=record.pet_id,
+    ).select_related("pet").distinct():
+        _refresh_case_ai(case)
+
+
+def _run_image_prediction(record):
+    """Run the species-specific AI worker; keep uploaded images on failure."""
+    if record.pet.species not in ("dog", "cat", "rabbit","hamster") or not record.image:
+        return
+
+    from .ai_inference import (
+        classify_dog_skin_image,
+        classify_cat_skin_image,
+        classify_rabbit_skin_image,
+        classify_hamster_skin_image,
+    )
+
+    classifier = {
+        "dog": classify_dog_skin_image,
+        "cat": classify_cat_skin_image,
+        "rabbit": classify_rabbit_skin_image,
+        "hamster": classify_hamster_skin_image,
+    }[record.pet.species]
+
+    # Prevent duplicate concurrent inference for the same image.
+    claimed = PetImageAnalysis.objects.filter(pk=record.pk).exclude(
+        status="processing"
+    ).update(status="processing", ai_prediction="", confidence_score=None,
+             analysis_notes="", updated_at=timezone.now())
+    if not claimed:
+        return
+    try:
+        with record.image.open("rb") as image_file:
+            prediction = classifier(image_file)
+        label = prediction["label"]
+        confidence = float(prediction["confidence"])
+        if not isinstance(label, str) or not label.strip() or not 0 <= confidence <= 1:
+            raise ValueError("Invalid AI model output")
+    except Exception:
+        logger.exception("Automatic AI prediction failed for image %s", record.pk)
+        PetImageAnalysis.objects.filter(pk=record.pk).update(
+            status="failed",
+            analysis_notes="Image analysis could not be completed. Please retry later or consult a veterinarian.",
+            updated_at=timezone.now(),
+        )
+        record.refresh_from_db()
+        return
+
+    PetImageAnalysis.objects.filter(pk=record.pk).update(
+        status="completed", ai_prediction=label, confidence_score=confidence,
+        analysis_notes=(
+            "Preliminary AI image classification only; not a diagnosis. "
+            "A veterinarian must assess symptoms and examine the pet "
+            "before recommending treatment."
+        ), updated_at=timezone.now(),
+    )
+    record.refresh_from_db()
+    try:
+        _refresh_cases_for_image(record)
+    except Exception:
+        logger.exception("Could not refresh cases for image %s", record.pk)
 
 
 # =====================================================
@@ -148,7 +292,52 @@ class PetImageAnalysisViewSet(viewsets.ModelViewSet):
                 "for your own pets."
             )
 
-        serializer.save(owner=user)
+        record = serializer.save(owner=user)
+        # Upload succeeds even if species-specific AI inference is unavailable.
+        _run_image_prediction(record)
+
+    # -------------------------------------------------
+    # AI IMAGE CLASSIFICATION (OWNER-ONLY)
+    # POST /api/image-analyses/{id}/predict/
+    # -------------------------------------------------
+
+    @action(detail=True, methods=["post"], url_path="predict")
+    def predict(self, request, pk=None):
+        """Run preliminary dog/cat/rabbit skin classification on an existing private image.
+
+        This action is owner-only. Veterinarians review saved results through
+        the existing case and image APIs; they cannot initiate predictions.
+        """
+        user = request.user
+        if getattr(user, "role", None) != "pet_owner":
+            raise PermissionDenied("Only pet owners can request AI analysis.")
+
+        record = self.get_object()
+        if record.owner_id != user.pk or record.pet.owner_id != user.pk:
+            raise PermissionDenied("You can only analyze images of your own pets.")
+
+        if record.pet.species not in ("dog", "cat", "rabbit","hamster"):
+            raise ValidationError({
+                "pet": "The current image classifiers support dogs, cats, hamster and rabbits only."
+            })
+
+        if not record.image:
+            raise ValidationError({"image": "No image has been uploaded."})
+
+        if record.status == "processing":
+            raise ValidationError({
+                "status": "This image is already being processed."
+            })
+
+        _run_image_prediction(record)
+        if record.status == "failed":
+            return Response(
+                {"detail": "AI analysis is temporarily unavailable."},
+                status=503,
+            )
+        if record.status == "processing":
+            return Response({"detail": "AI analysis is already processing."}, status=409)
+        return Response(self.get_serializer(record).data)
 
     # -------------------------------------------------
     # SECURE PRIVATE IMAGE ACCESS
@@ -268,7 +457,8 @@ class SymptomRecordViewSet(viewsets.ModelViewSet):
                 "for your own pets."
             )
 
-        serializer.save(owner=user)
+        record = serializer.save(owner=user)
+        _refresh_cases_for_symptom(record)
 
     # -------------------------------------------------
     # UPDATE SYMPTOM RECORD
@@ -302,7 +492,8 @@ class SymptomRecordViewSet(viewsets.ModelViewSet):
                 "for your own pets."
             )
 
-        serializer.save()
+        record = serializer.save()
+        _refresh_cases_for_symptom(record)
 
     # -------------------------------------------------
     # DELETE SYMPTOM RECORD
@@ -326,7 +517,12 @@ class SymptomRecordViewSet(viewsets.ModelViewSet):
                 "symptom records."
             )
 
+        affected_case_ids = list(VeterinaryCase.objects.filter(
+            symptom_records=instance
+        ).values_list("pk", flat=True))
         instance.delete()
+        for case in VeterinaryCase.objects.filter(pk__in=affected_case_ids).select_related("pet"):
+            _refresh_case_ai(case)
 
 
 # =====================================================
@@ -460,11 +656,18 @@ class VeterinaryCaseViewSet(viewsets.ModelViewSet):
                 "veterinarianId": "The selected veterinarian is unavailable."
             })
 
-        serializer.save(
+        case = serializer.save(
             owner=user,
             veterinarian=veterinarian,
             status="Pending Review",
         )
+        # The serializer has already linked the selected images and symptoms.
+        # Analyze pending dog/cat/rabbit images and populate the preliminary assessment.
+        if case.pet.species in ("dog", "cat", "rabbit","hamster"):
+            for record in case.image_analyses.select_related("pet").all():
+                if record.status in ("pending", "failed"):
+                    _run_image_prediction(record)
+            _refresh_case_ai(case)
 
     # -------------------------------------------------
     # VETERINARIAN STATUS AND REVIEW UPDATE

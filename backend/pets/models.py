@@ -15,6 +15,7 @@ class Pet(models.Model):
         ("dog", "Dog"),
         ("cat", "Cat"),
         ("rabbit", "Rabbit"),
+        ("hamster", "Hamster"),
         ("bird", "Bird"),
         ("other", "Other"),
     ]
@@ -142,19 +143,19 @@ class PetImageAnalysis(models.Model):
         default="pending",
     )
 
-    # Reserved for future AI predictions
+    # Preliminary image-classification result; written by the AI inference workflow
     ai_prediction = models.CharField(
         max_length=255,
         blank=True,
     )
 
-    # Reserved for future confidence scores
+    # Classifier confidence (scale determined by the inference service)
     confidence_score = models.FloatField(
         null=True,
         blank=True,
     )
 
-    # Reserved for AI analysis explanations
+    # Preliminary AI analysis notes; not a veterinary diagnosis
     analysis_notes = models.TextField(
         blank=True,
     )
@@ -347,7 +348,7 @@ class VeterinaryCase(models.Model):
         default="Not Started",
     )
 
-    # Reserved for future AI integration
+    # Preliminary combined AI suggestion; veterinarian review remains required
     ai_suggestion = models.TextField(
         blank=True,
     )

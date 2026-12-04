@@ -50,8 +50,8 @@ const petPayload = (pet) => {
   const age = pet.age === "" || pet.age == null ? null : Number(pet.age);
 
   if (!pet.name?.trim()) throw new Error("Please enter a pet name.");
-  if (!["dog", "cat", "rabbit", "bird", "other"].includes(species)) {
-    throw new Error("Species must be Dog, Cat, Rabbit, Bird, or Other.");
+  if (!["dog", "cat", "rabbit","hamster", "bird", "other"].includes(species)) {
+    throw new Error("Species must be Dog, Cat, Rabbit, Hamster, Bird, or Other.");
   }
   if (!["male", "female", "unknown"].includes(sex)) {
     throw new Error("Please select a valid gender.");
