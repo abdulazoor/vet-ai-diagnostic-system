@@ -49,23 +49,24 @@ def _refresh_case_ai(case):
     ).exclude(ai_prediction="").order_by("-created_at"))
     symptoms = list(case.symptom_records.all().order_by("-created_at"))
 
-    if not images:
-        # Preserve an existing assessment rather than silently erase it.
-        return
-
-    latest = images[0]
+    latest = images[0] if images else None
     confidence = (
         f"{latest.confidence_score * 100:.2f}%"
-        if latest.confidence_score is not None else "Unavailable"
+        if latest and latest.confidence_score is not None else "Unavailable"
     )
+    assessment_status = "Completed" if latest else "Preliminary"
+    image_lines = ([f"Predicted category: {latest.ai_prediction}",
+                    f"Model confidence: {confidence}"] if latest else
+                   ["No usable image classification is available."])
+    for image in case.image_analyses.exclude(status="completed"):
+        image_lines.append(f"Image #{image.pk}: {image.analysis_notes or image.status}")
     lines = [
         "PRELIMINARY AI-ASSISTED ASSESSMENT",
         "",
         f"Pet: {case.pet.name}",
         "",
         "IMAGE ANALYSIS",
-        f"Predicted category: {latest.ai_prediction}",
-        f"Model confidence: {confidence}",
+        *image_lines,
         "",
         "OWNER-REPORTED SYMPTOMS",
     ]
@@ -86,7 +87,7 @@ def _refresh_case_ai(case):
 
     lines.extend([
         "INTEGRATED OBSERVATION",
-        "The image classifier suggests the category shown above. "
+        "Any available image category is preliminary. "
         "Owner-reported symptoms are listed separately and have not been "
         "independently diagnosed by AI. These observations do not confirm "
         "a diagnosis.",
@@ -96,9 +97,9 @@ def _refresh_case_ai(case):
         "or treatment is appropriate. Model confidence is not clinical certainty.",
     ])
     new_summary = "\n".join(lines)
-    if case.ai_suggestion != new_summary or case.assessment_status != "Completed":
+    if case.ai_suggestion != new_summary or case.assessment_status != assessment_status:
         case.ai_suggestion = new_summary
-        case.assessment_status = "Completed"
+        case.assessment_status = assessment_status
         case.save(update_fields=["ai_suggestion", "assessment_status"])
 
 
@@ -121,55 +122,60 @@ def _refresh_cases_for_symptom(record):
 
 
 def _run_image_prediction(record):
-    """Run the species-specific AI worker; keep uploaded images on failure."""
-    if record.pet.species not in ("dog", "cat", "rabbit","hamster") or not record.image:
-        return
-
+    """Validate before classification; preserve private uploads for review."""
     from .ai_inference import (
-        classify_dog_skin_image,
-        classify_cat_skin_image,
-        classify_rabbit_skin_image,
-        classify_hamster_skin_image,
+        classify_dog_skin_image, classify_cat_skin_image,
+        classify_rabbit_skin_image, classify_hamster_skin_image,
+        validate_pet_image, ModelInferenceError,
     )
-
-    classifier = {
-        "dog": classify_dog_skin_image,
-        "cat": classify_cat_skin_image,
-        "rabbit": classify_rabbit_skin_image,
-        "hamster": classify_hamster_skin_image,
-    }[record.pet.species]
-
-    # Prevent duplicate concurrent inference for the same image.
+    classifiers = {
+        "dog": classify_dog_skin_image, "cat": classify_cat_skin_image,
+        "rabbit": classify_rabbit_skin_image, "hamster": classify_hamster_skin_image,
+    }
+    species = record.pet.species
+    if species not in classifiers or not record.image:
+        return
     claimed = PetImageAnalysis.objects.filter(pk=record.pk).exclude(
         status="processing"
     ).update(status="processing", ai_prediction="", confidence_score=None,
              analysis_notes="", updated_at=timezone.now())
     if not claimed:
-        return
-    try:
-        with record.image.open("rb") as image_file:
-            prediction = classifier(image_file)
-        label = prediction["label"]
-        confidence = float(prediction["confidence"])
-        if not isinstance(label, str) or not label.strip() or not 0 <= confidence <= 1:
-            raise ValueError("Invalid AI model output")
-    except Exception:
-        logger.exception("Automatic AI prediction failed for image %s", record.pk)
-        PetImageAnalysis.objects.filter(pk=record.pk).update(
-            status="failed",
-            analysis_notes="Image analysis could not be completed. Please retry later or consult a veterinarian.",
-            updated_at=timezone.now(),
-        )
         record.refresh_from_db()
         return
 
+    status, label, confidence = "failed", "", None
+    notes = "Image analysis could not be completed. Please retry later or consult a veterinarian."
+    try:
+        _refresh_cases_for_image(record)
+        with record.image.open("rb") as image_file:
+            validation = validate_pet_image(image_file, species)
+            if validation.get("decision") == "quality_error":
+                raise ModelInferenceError("Image quality assessment failed.")
+            if validation.get("accepted") is not True:
+                notes = "Validation withheld: " + validation["message"]
+            elif species in {"rabbit", "hamster"}:
+                # Wound-only classifiers cannot establish whether a wound exists.
+                notes = ("Validation withheld: Image quality and species checks passed, "
+                         "but this wound-only model cannot establish whether a wound is present. "
+                         "Veterinary review is required until wound screening is available.")
+            else:
+                image_file.seek(0)
+                prediction = classifiers[species](image_file)
+                candidate = prediction["label"]
+                score = float(prediction["confidence"])
+                if not isinstance(candidate, str) or not candidate.strip() or not 0 <= score <= 1:
+                    raise ValueError("Invalid AI model output")
+                status, label, confidence = "completed", candidate, score
+                notes = ("Preliminary AI image classification only; not a diagnosis. "
+                         "The model cannot establish that the pet is healthy or rule out wounds. "
+                         "Veterinary review is required.")
+                if validation.get("warnings"):
+                    notes += " Image quality warnings: " + " ".join(validation["warnings"])
+    except Exception:
+        logger.exception("Automatic AI prediction failed for image %s", record.pk)
     PetImageAnalysis.objects.filter(pk=record.pk).update(
-        status="completed", ai_prediction=label, confidence_score=confidence,
-        analysis_notes=(
-            "Preliminary AI image classification only; not a diagnosis. "
-            "A veterinarian must assess symptoms and examine the pet "
-            "before recommending treatment."
-        ), updated_at=timezone.now(),
+        status=status, ai_prediction=label, confidence_score=confidence,
+        analysis_notes=notes, updated_at=timezone.now(),
     )
     record.refresh_from_db()
     try:
@@ -330,7 +336,7 @@ class PetImageAnalysisViewSet(viewsets.ModelViewSet):
             })
 
         _run_image_prediction(record)
-        if record.status == "failed":
+        if record.status == "failed" and not record.analysis_notes.startswith("Validation withheld:"):
             return Response(
                 {"detail": "AI analysis is temporarily unavailable."},
                 status=503,
@@ -386,8 +392,11 @@ class PetImageAnalysisViewSet(viewsets.ModelViewSet):
     def perform_destroy(self, instance):
 
         image_field = instance.image
+        cases = list(instance.veterinary_cases.all())
 
         instance.delete()
+        for case in cases:
+            _refresh_case_ai(case)
 
         if image_field:
             image_field.delete(save=False)
@@ -665,7 +674,7 @@ class VeterinaryCaseViewSet(viewsets.ModelViewSet):
         # Analyze pending dog/cat/rabbit images and populate the preliminary assessment.
         if case.pet.species in ("dog", "cat", "rabbit","hamster"):
             for record in case.image_analyses.select_related("pet").all():
-                if record.status in ("pending", "failed"):
+                if record.status in ("pending", "failed") and not record.analysis_notes.startswith("Validation withheld:"):
                     _run_image_prediction(record)
             _refresh_case_ai(case)
 

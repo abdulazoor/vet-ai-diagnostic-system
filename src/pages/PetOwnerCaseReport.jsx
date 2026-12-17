@@ -7,6 +7,7 @@ const PHOTOS = {
   dog: "https://images.unsplash.com/photo-1552053831-71594a27632d?w=1000&auto=format&fit=crop&q=85",
   cat: "https://images.unsplash.com/photo-1573865526739-10659fec78a5?w=1000&auto=format&fit=crop&q=85",
   rabbit: "https://images.unsplash.com/photo-1585110396000-c9ffd4e4b308?w=1000&auto=format&fit=crop&q=85",
+  hamster: "https://images.unsplash.com/photo-1425082661705-1834bfd09dca?w=1000&auto=format&fit=crop&q=85",
   bird: "https://images.unsplash.com/photo-1444464666168-49d633b86797?w=1000&auto=format&fit=crop&q=85",
   other: "https://images.unsplash.com/photo-1457140072488-0192c1e9d33a?w=1000&auto=format&fit=crop&q=85",
 };

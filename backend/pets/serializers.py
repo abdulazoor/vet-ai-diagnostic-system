@@ -568,6 +568,7 @@ class VeterinaryCaseSerializer(serializers.ModelSerializer):
                 "status": analysis.status,
                 "aiPrediction": analysis.ai_prediction,
                 "confidenceScore": analysis.confidence_score,
+                "analysisNotes": analysis.analysis_notes,
                 "createdAt": analysis.created_at,
             })
 

@@ -132,7 +132,7 @@ def _parse_prediction(stdout):
 # 3. SHARED AI WORKER EXECUTION
 # =====================================================
 
-def _run_worker(command, image_file, worker_name):
+def _run_worker(command, image_file, worker_name, parser=_parse_prediction):
     """Execute an AI worker and return its validated prediction."""
     temp_path = None
 
@@ -165,7 +165,7 @@ def _run_worker(command, image_file, worker_name):
                 f"{worker_name} worker failed to classify image."
             )
 
-        return _parse_prediction(completed.stdout)
+        return parser(completed.stdout)
 
     except subprocess.TimeoutExpired as exc:
         raise ModelInferenceError(
@@ -490,3 +490,73 @@ def classify_hamster_skin_image(image_file):
         )
 
     return prediction
+
+# =====================================================
+# 8. PRELIMINARY IMAGE VALIDATION
+# =====================================================
+
+
+def verify_pet_species(image_file, expected_species):
+    """Return the experimental species gate decision, not a diagnosis."""
+    expected_species = expected_species.strip().lower()
+    if expected_species not in {"dog", "cat", "rabbit", "hamster"}:
+        raise ModelInferenceError("Unsupported pet species.")
+
+    root = Path(settings.BASE_DIR).resolve().parent
+    python_path = Path(getattr(settings, "HAPPY_PAWS_AI_PYTHON_PATH",
+                               root / "ai" / ".venv" / "Scripts" / "python.exe"))
+    worker_path = Path(getattr(settings, "HAPPY_PAWS_SPECIES_WORKER_PATH",
+                               root / "ai" / "predict_species_worker.py"))
+    if not python_path.is_file() or not worker_path.is_file():
+        raise ModelInferenceError("Species verification worker is missing.")
+
+    def parse_species(stdout):
+        try:
+            result = json.loads(stdout.strip())
+            decision = result["decision"]
+            accepted = result["accepted"]
+            score = float(result["species_score"])
+            if (result["status"] != "success"
+                    or result["expected_species"] != expected_species
+                    or type(accepted) is not bool
+                    or not math.isfinite(score) or not 0 <= score <= 1
+                    or decision not in {"species_verified", "species_mismatch",
+                                        "unverified_species", "uncertain_species"}
+                    or accepted != (decision == "species_verified")
+                    or (accepted and result["detected_species"] != expected_species)
+                    or not isinstance(result["message"], str)
+                    or not result["message"].strip()):
+                raise ValueError("Invalid species decision")
+            return result
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            raise ModelInferenceError("Invalid species verification result.") from exc
+
+    return _run_worker(
+        command=lambda temp_path: [str(python_path), str(worker_path),
+                                   str(temp_path), expected_species],
+        image_file=image_file, worker_name="Species verification",
+        parser=parse_species,
+    )
+
+
+def validate_pet_image(image_file, expected_species):
+    """Run quality first, then species verification; never classify wounds here."""
+    from .image_quality import assess_image_quality
+
+    original_position = image_file.tell()
+    try:
+        image_file.seek(0, 2)
+        size = image_file.tell()
+        image_file.seek(0)
+        if size > MAX_AI_IMAGE_BYTES:
+            return {"accepted": False, "decision": "invalid_image",
+                    "message": "Image exceeds the 10 MB AI input limit.",
+                    "warnings": []}
+        quality = assess_image_quality(image_file)
+        if quality.get("accepted") is not True:
+            return {**quality, "accepted": False, "stage": "quality"}
+        species = verify_pet_species(image_file, expected_species)
+        return {**species, "stage": "species", "quality": quality,
+                "warnings": quality["warnings"]}
+    finally:
+        image_file.seek(original_position)
